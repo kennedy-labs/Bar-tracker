@@ -214,10 +214,10 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
               }}
               className="min-h-[56px] p-3.5 rounded-2xl bg-surface hover:bg-surface-2 border border-line text-left flex items-center gap-3 transition-colors cursor-pointer"
             >
-              <PackagePlus className="w-5 h-5 text-brand-strong shrink-0" />
+              <PackagePlus className="w-5 h-5 text-emerald-400 shrink-0" />
               <div className="min-w-0">
-                <div className="text-sm font-bold text-content">+ Restock / Delivery</div>
-                <div className="text-[11px] text-muted">Add crates or bottles</div>
+                <div className="text-sm font-bold text-content">+/- Add</div>
+                <div className="text-[11px] text-muted">Add or subtract stock</div>
               </div>
             </button>
 
@@ -345,7 +345,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                               setQuickActionProductId(p.id);
                               setQuickActionMode('RESTOCK');
                             }}
-                            className="min-h-[44px] px-3 rounded-xl bg-brand-tint border border-brand-line text-brand-strong text-xs font-semibold cursor-pointer active:scale-95"
+                            className="min-h-[44px] px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-400 text-xs font-semibold cursor-pointer active:scale-95"
                           >
                             + Add
                           </button>
@@ -355,9 +355,9 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                               setQuickActionProductId(p.id);
                               setQuickActionMode('REDUCE');
                             }}
-                            className="min-h-[44px] px-3 rounded-xl bg-surface-2 border border-line text-warn text-xs font-semibold cursor-pointer active:scale-95"
+                            className="min-h-[44px] px-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-400 text-xs font-semibold cursor-pointer active:scale-95"
                           >
-                            - Reduce
+                            - Subtract
                           </button>
                         </div>
                       </div>
@@ -419,7 +419,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                       <>
                         <div className="min-w-0">
                           <div className="font-semibold text-content truncate">
-                            <span className={ev.quantity >= 0 ? 'text-brand-strong font-mono' : 'text-warn font-mono'}>
+                            <span className={ev.quantity >= 0 ? 'text-emerald-400 font-mono' : 'text-rose-400 font-mono'}>
                               {ev.quantity >= 0 ? `+${ev.quantity}` : ev.quantity}
                             </span>{' '}
                             {ev.productName}

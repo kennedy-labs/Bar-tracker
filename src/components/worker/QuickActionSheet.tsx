@@ -28,8 +28,6 @@ interface QuickActionSheetProps {
 }
 
 const EXPENSE_PRESETS = ['Ice Cubes', 'Cooking Gas', 'Transport / Boda', 'Cleaning', 'Airtime / Data'];
-const RESTOCK_PRESETS = [1, 6, 12, 24];
-const REDUCE_PRESETS = [1, 2, 3];
 
 export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
   mode,
@@ -43,14 +41,19 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
 }) => {
   useBackHandler(true, onClose, `quick-action-${mode.toLowerCase()}`);
 
+  const [stockAction, setStockAction] = useState<'ADD' | 'REDUCE'>(
+    mode === 'REDUCE' ? 'REDUCE' : 'ADD'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProductId, setSelectedProductId] = useState<string>(initialProductId || '');
-  const [quantityStr, setQuantityStr] = useState<string>(mode === 'RESTOCK' ? '6' : '1');
+  const [quantityStr, setQuantityStr] = useState<string>('');
   const [reason, setReason] = useState<string>('');
 
   const [expenseDesc, setExpenseDesc] = useState<string>('');
   const [expenseAmount, setExpenseAmount] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const isAdding = stockAction === 'ADD';
 
   const ssiMap = useMemo(() => new Map(shiftStockItems.map((s) => [s.productId, s])), [shiftStockItems]);
 
@@ -68,15 +71,24 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
   const getAvailableForProduct = (productId: string) => {
     const ssi = ssiMap.get(productId);
     if (!ssi) return 0;
-    return (
-      Number(ssi.openingPhysicalCount || 0) +
-      Number(ssi.additions || 0) +
-      Number(ssi.transfersIn || 0) -
-      Number(ssi.transfersOut || 0) -
-      Number(ssi.damages || 0) +
-      Number(ssi.ownerAdjustments || 0)
-    );
+    return Math.round(
+      (Number(ssi.openingPhysicalCount || 0) +
+        Number(ssi.additions || 0) +
+        Number(ssi.transfersIn || 0) -
+        Number(ssi.transfersOut || 0) -
+        Number(ssi.damages || 0) +
+        Number(ssi.ownerAdjustments || 0)) *
+        100
+    ) / 100;
   };
+
+  const currentAvail = selectedProduct ? getAvailableForProduct(selectedProduct.id) : 0;
+  const parsedQty = parseFloat(quantityStr);
+  const hasValidQty = !isNaN(parsedQty) && parsedQty > 0;
+  const nextAvail = hasValidQty
+    ? Math.round((isAdding ? currentAvail + parsedQty : currentAvail - parsedQty) * 100) / 100
+    : currentAvail;
+  const exceedsAvailable = !isAdding && hasValidQty && parsedQty > currentAvail;
 
   const handleStockSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +99,11 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
     }
     const qty = parseFloat(quantityStr);
     if (isNaN(qty) || qty <= 0) {
-      setErrorMsg('Enter a quantity greater than 0.');
+      setErrorMsg('Type a quantity greater than 0.');
+      return;
+    }
+    if (!isAdding && qty > currentAvail) {
+      setErrorMsg(`Cannot subtract ${qty} — only ${currentAvail} available on the counter.`);
       return;
     }
 
@@ -96,14 +112,14 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
         shiftId,
         productId: selectedProduct.id,
         quantity: qty,
-        type: mode === 'RESTOCK' ? 'ADD' : 'REDUCE',
-        reason: reason.trim() || (mode === 'RESTOCK' ? 'Restock Delivery' : 'Breakage / Adjustment'),
+        type: stockAction,
+        reason: reason.trim() || (isAdding ? 'Stock Added' : 'Stock Subtracted'),
         workerName,
       });
       onDone(
-        mode === 'RESTOCK'
-          ? `Added +${qty} ${selectedProduct.name}`
-          : `Logged -${qty} ${selectedProduct.name}`
+        isAdding
+          ? `Added +${qty} ${selectedProduct.name} (now ${nextAvail})`
+          : `Subtracted -${qty} ${selectedProduct.name} (now ${nextAvail})`
       );
       onClose();
     } catch (err: any) {
@@ -140,11 +156,9 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
   };
 
   const title =
-    mode === 'RESTOCK'
-      ? 'Log Restock / Delivery'
-      : mode === 'REDUCE'
-      ? 'Log Breakage / Reduction'
-      : 'Log Shift Expense';
+    mode === 'EXPENSE'
+      ? 'Log Shift Expense'
+      : '+/- Add Stock';
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-xs">
@@ -153,12 +167,12 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
         {/* Header */}
         <div className="px-4 py-3 border-b border-line-soft flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5">
-            {mode === 'RESTOCK' ? (
-              <PackagePlus className="w-5 h-5 text-brand-strong shrink-0" />
-            ) : mode === 'REDUCE' ? (
-              <AlertTriangle className="w-5 h-5 text-warn shrink-0" />
-            ) : (
+            {mode === 'EXPENSE' ? (
               <Banknote className="w-5 h-5 text-danger shrink-0" />
+            ) : isAdding ? (
+              <PackagePlus className="w-5 h-5 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
             )}
             <h3 className="text-base font-bold text-content">{title}</h3>
           </div>
@@ -175,7 +189,7 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
         {/* Body */}
         <div className="p-4 overflow-y-auto flex-1 space-y-4">
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-danger-tint border border-danger-line text-xs text-content">
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs font-medium text-rose-300">
               {errorMsg}
             </div>
           )}
@@ -245,6 +259,40 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
             </form>
           ) : (
             <form onSubmit={handleStockSubmit} className="space-y-4">
+              {/* Unmissable Add / Subtract Segmented Toggle */}
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-ink-soft border border-line">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockAction('ADD');
+                    setErrorMsg(null);
+                  }}
+                  className={`min-h-[48px] px-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    isAdding
+                      ? 'bg-emerald-500 text-ink shadow-md'
+                      : 'text-emerald-400/80 hover:bg-emerald-950/40 hover:text-emerald-400'
+                  }`}
+                >
+                  <Plus className="w-4 h-4 stroke-[2.75]" />
+                  <span>Add</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockAction('REDUCE');
+                    setErrorMsg(null);
+                  }}
+                  className={`min-h-[48px] px-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    !isAdding
+                      ? 'bg-rose-500 text-white shadow-md'
+                      : 'text-rose-400/80 hover:bg-rose-950/40 hover:text-rose-400'
+                  }`}
+                >
+                  <Minus className="w-4 h-4 stroke-[2.75]" />
+                  <span>Subtract</span>
+                </button>
+              </div>
+
               {!selectedProduct ? (
                 <div className="space-y-2.5">
                   <div className="relative">
@@ -275,10 +323,16 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                             <div className="min-w-0">
                               <div className="text-sm font-semibold text-content truncate">{p.name}</div>
                               <div className="text-[11px] text-muted font-mono tabular-nums">
-                                Avail {avail} · KES {p.sellingPrice.toLocaleString()}
+                                On counter: {avail} · KES {p.sellingPrice.toLocaleString()}
                               </div>
                             </div>
-                            <span className="text-xs font-semibold text-brand-strong shrink-0">Select</span>
+                            <span
+                              className={`text-xs font-bold shrink-0 ${
+                                isAdding ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              Select
+                            </span>
                           </button>
                         );
                       })
@@ -291,13 +345,17 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                     <div className="min-w-0">
                       <div className="text-sm font-bold text-content truncate">{selectedProduct.name}</div>
                       <div className="text-xs text-muted font-mono tabular-nums">
-                        Available now: {getAvailableForProduct(selectedProduct.id)}
+                        Stock: <span className="text-content font-bold">{currentAvail}</span>
                       </div>
                     </div>
                     {!initialProductId && (
                       <button
                         type="button"
-                        onClick={() => setSelectedProductId('')}
+                        onClick={() => {
+                          setSelectedProductId('');
+                          setQuantityStr('');
+                          setErrorMsg(null);
+                        }}
                         className="min-h-[38px] px-3 rounded-lg bg-surface-2 text-xs font-semibold text-muted hover:text-content cursor-pointer shrink-0"
                       >
                         Change
@@ -305,64 +363,75 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                     )}
                   </div>
 
-                  {/* Quick Quantity Presets */}
+                  {/* Empty Quantity Input with Stepper */}
                   <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">
-                      Quick Quantity
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {(mode === 'RESTOCK' ? RESTOCK_PRESETS : REDUCE_PRESETS).map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setQuantityStr(String(preset))}
-                          className={`min-h-[42px] min-w-[54px] px-3 rounded-xl font-mono text-sm font-bold border transition-colors cursor-pointer tabular-nums ${
-                            quantityStr === String(preset)
-                              ? 'bg-brand-tint border-brand-line text-brand-strong'
-                              : 'bg-ink-soft border-line text-content hover:bg-surface-2'
-                          }`}
-                        >
-                          {mode === 'RESTOCK' ? `+${preset}` : `-${preset}`}
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cur = parseFloat(quantityStr) || 0;
+                          const next = Math.round(Math.max(1, cur - 1) * 100) / 100;
+                          setQuantityStr(String(next));
+                        }}
+                        className="min-w-[48px] min-h-[50px] rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content flex items-center justify-center cursor-pointer"
+                        aria-label="Decrease quantity"
+                      >
+                        <Minus className="w-5 h-5" />
+                      </button>
+                      <input
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        min="0.01"
+                        required
+                        autoFocus
+                        value={quantityStr}
+                        onChange={(e) => {
+                          setQuantityStr(e.target.value);
+                          setErrorMsg(null);
+                        }}
+                        className={`flex-1 min-h-[50px] bg-ink-soft border-2 rounded-xl text-center font-mono text-xl font-bold tabular-nums focus:outline-none ${
+                          isAdding
+                            ? 'border-emerald-500/60 focus:border-emerald-400 text-emerald-400'
+                            : 'border-rose-500/60 focus:border-rose-400 text-rose-400'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cur = parseFloat(quantityStr) || 0;
+                          const next = Math.round((cur + 1) * 100) / 100;
+                          setQuantityStr(String(next));
+                        }}
+                        className="min-w-[48px] min-h-[50px] rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content flex items-center justify-center cursor-pointer"
+                        aria-label="Increase quantity"
+                      >
+                        <Plus className="w-5 h-5" />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Stepper Input */}
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cur = parseFloat(quantityStr) || 0;
-                        setQuantityStr(String(Math.max(1, cur - 1)));
-                      }}
-                      className="min-w-[48px] min-h-[48px] rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content flex items-center justify-center cursor-pointer"
-                      aria-label="Decrease quantity"
+                  {/* Minimal Numeric Stock Feedback */}
+                  {hasValidQty && (
+                    <div
+                      className={`px-3.5 py-2.5 rounded-xl border text-sm font-mono font-bold tabular-nums flex items-center justify-between ${
+                        isAdding
+                          ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-400'
+                          : 'bg-rose-950/35 border-rose-500/40 text-rose-400'
+                      }`}
                     >
-                      <Minus className="w-5 h-5" />
-                    </button>
-                    <input
-                      type="number"
-                      step="any"
-                      inputMode="decimal"
-                      min="0.01"
-                      required
-                      value={quantityStr}
-                      onChange={(e) => setQuantityStr(e.target.value)}
-                      className="flex-1 min-h-[48px] bg-ink-soft border border-line-strong focus:border-brand rounded-xl text-center font-mono text-xl font-bold text-content tabular-nums focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cur = parseFloat(quantityStr) || 0;
-                        setQuantityStr(String(cur + 1));
-                      }}
-                      className="min-w-[48px] min-h-[48px] rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content flex items-center justify-center cursor-pointer"
-                      aria-label="Increase quantity"
-                    >
-                      <Plus className="w-5 h-5" />
-                    </button>
-                  </div>
+                      {exceedsAvailable ? (
+                        <span className="text-xs font-sans">Max: {currentAvail}</span>
+                      ) : (
+                        <>
+                          <span>{isAdding ? `+${parsedQty}` : `-${parsedQty}`}</span>
+                          <span>
+                            {currentAvail} → {nextAvail}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
@@ -372,24 +441,29 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                       type="text"
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
-                      placeholder={mode === 'RESTOCK' ? 'e.g. Store crate restock' : 'e.g. Broken bottle on shelf'}
+                      placeholder={isAdding ? 'e.g. Store crate restock' : 'e.g. Broken bottle or returned'}
                       className="w-full min-h-[44px] bg-ink-soft border border-line rounded-xl px-3.5 text-sm text-content placeholder:text-faint focus:outline-none focus:border-brand"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    className={`w-full min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                      mode === 'RESTOCK'
-                        ? 'bg-brand hover:bg-brand-strong text-ink'
-                        : 'bg-warn hover:opacity-90 text-ink'
+                    disabled={exceedsAvailable}
+                    className={`w-full min-h-[50px] rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      isAdding
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-ink'
+                        : 'bg-rose-500 hover:bg-rose-400 text-white'
                     }`}
                   >
                     <Check className="w-4 h-4" />
                     <span>
-                      {mode === 'RESTOCK'
-                        ? `Add +${quantityStr || 0} to Counter`
-                        : `Log -${quantityStr || 0} Reduction`}
+                      {isAdding
+                        ? hasValidQty
+                          ? `Add +${parsedQty} to Counter`
+                          : 'Add Stock'
+                        : hasValidQty
+                        ? `Subtract -${parsedQty} from Counter`
+                        : 'Subtract Stock'}
                     </span>
                   </button>
                 </>

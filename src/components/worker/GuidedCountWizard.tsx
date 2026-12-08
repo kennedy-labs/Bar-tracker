@@ -36,6 +36,7 @@ const CATEGORY_ORDER = [
 ];
 
 const CATEGORY_LABELS: Record<string, string> = {
+  ALL: 'All',
   BEER: 'Beers',
   CIDER: 'Ciders',
   SPIRIT: 'Spirits',
@@ -68,7 +69,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
     return ordered;
   }, [products]);
 
-  const steps = useMemo(() => [...categories, 'DRAWER'], [categories]);
+  const steps = useMemo(() => ['ALL', ...categories, 'DRAWER'], [categories]);
 
   const [activeStep, setActiveStep] = useState<string>(() => {
     if (initialDraft?.activeCategory && steps.includes(initialDraft.activeCategory)) {
@@ -247,7 +248,8 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
   const stepIndex = steps.indexOf(activeStep);
   const currentCategoryProducts = useMemo(() => {
     if (activeStep === 'DRAWER') return [];
-    const catProducts = products.filter((p) => p.category === activeStep);
+    const catProducts =
+      activeStep === 'ALL' ? products : products.filter((p) => p.category === activeStep);
     const q = filterQuery.trim().toLowerCase();
     if (!q) return catProducts;
     return catProducts.filter((p) => p.name.toLowerCase().includes(q));
@@ -259,7 +261,8 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
 
   const handleMarkRemainingUnsoldAndNext = () => {
     if (activeStep !== 'DRAWER') {
-      const catAll = products.filter((p) => p.category === activeStep);
+      const catAll =
+        activeStep === 'ALL' ? products : products.filter((p) => p.category === activeStep);
       const updates: Array<{ productId: string; closingPhysicalCount: number }> = [];
       const newlyCounted = new Set(countedIds);
 
@@ -282,7 +285,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
       const nextCountedArr = Array.from(newlyCounted);
       setCountedIds(nextCountedArr);
 
-      const nextStep = steps[stepIndex + 1] || 'DRAWER';
+      const nextStep = activeStep === 'ALL' ? 'DRAWER' : (steps[stepIndex + 1] || 'DRAWER');
       setFilterQuery('');
       setActiveStep(nextStep);
       persistDraft(nextStep, nextCountedArr);
@@ -409,7 +412,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
               );
             }
 
-            const catItems = products.filter((p) => p.category === step);
+            const catItems = step === 'ALL' ? products : products.filter((p) => p.category === step);
             const catCounted = catItems.filter(
               (p) => countedSet.has(p.id) || ssiMap.get(p.id)?.closingPhysicalCount !== undefined
             ).length;
@@ -444,14 +447,18 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
       {/* Category Drink Cards OR Final Drawer Reconciliation */}
       {activeStep !== 'DRAWER' ? (
         <div className="space-y-3">
-          {products.filter((p) => p.category === activeStep).length > 5 && (
+          {(activeStep === 'ALL' ? products.length : products.filter((p) => p.category === activeStep).length) > 5 && (
             <div className="relative">
               <Search className="w-4 h-4 text-faint absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
-                placeholder={`Filter ${CATEGORY_LABELS[activeStep] || activeStep.toLowerCase()}...`}
+                placeholder={
+                  activeStep === 'ALL'
+                    ? 'Search all drinks...'
+                    : `Filter ${CATEGORY_LABELS[activeStep] || activeStep.toLowerCase()}...`
+                }
                 className="w-full min-h-[42px] bg-surface border border-line rounded-xl pl-10 pr-9 text-sm text-content placeholder:text-faint focus:outline-none focus:border-brand"
               />
               {filterQuery && (
@@ -861,7 +868,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
               className="flex-1 min-h-[44px] px-3 sm:px-4 rounded-xl bg-brand hover:bg-brand-strong text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-[0.99] cursor-pointer"
             >
               <span className="truncate">
-                {stepIndex === steps.length - 2
+                {activeStep === 'ALL' || stepIndex === steps.length - 2
                   ? 'Mark Unsold & Drawer'
                   : 'Unsold & Next'}
               </span>
