@@ -43,12 +43,25 @@ export interface Product {
   volumeMl?: number;
   isArchived?: boolean;
 
+  // Link back to shared General Bar Product template (optional)
+  sourceTemplateId?: string;
+
   // Generalized Measured Product Engine Config (Non-hardcoded)
   measurementMode?: MeasurementMode;
   pricePerUnit?: number; // For Makali / packed unit pricing
   volumeTotal?: number;  // For Muratina total volume (e.g. 10 litres)
   fullWeightKg?: number; // For Keg full tank gross weight (e.g. 60kg)
   emptyWeightKg?: number;// For Keg empty tank tare weight (e.g. 12kg)
+}
+
+export interface GeneralProduct {
+  id: string;
+  name: string;
+  buyingPrice: number;
+  sellingPrice: number;
+  category?: ProductCategory;
+  unit?: ProductUnit;
+  updatedAt: string;
 }
 
 export interface ProductCostHistory {

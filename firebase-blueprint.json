@@ -49,9 +49,25 @@
         "buyingPrice": { "type": "number" },
         "reorderLevel": { "type": "number" },
         "volumeMl": { "type": "number" },
+        "sourceTemplateId": { "type": "string", "maxLength": 128 },
         "isArchived": { "type": "boolean" }
       },
       "required": ["id", "businessId", "name", "category", "unit", "sellingPrice"]
+    },
+    "generalProduct": {
+      "title": "GeneralProduct",
+      "description": "Shared general bar product container storing name, buying price, and selling price",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
+        "buyingPrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "category": { "type": "string", "maxLength": 50 },
+        "unit": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "buyingPrice", "sellingPrice"]
     },
     "inventoryItem": {
       "title": "InventoryItem",
@@ -301,6 +317,10 @@
     "/interTransfers/{transferId}": {
       "schema": "interTransfer",
       "description": "Inter-business stock dispatch records"
+    },
+    "/generalProducts/{templateId}": {
+      "schema": "generalProduct",
+      "description": "Shared general bar drinks container used when creating or updating bars"
     }
   }
 }

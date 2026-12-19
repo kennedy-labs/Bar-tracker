@@ -12,8 +12,15 @@ import {
   AlertCircle,
   Store,
   Clock,
+  Wrench,
 } from 'lucide-react';
 import { PWAInstallCard } from '../common/PWAInstallCard';
+
+const DeveloperSetupConsole = React.lazy(() =>
+  import('../developer/DeveloperSetupConsole').then((m) => ({
+    default: m.DeveloperSetupConsole,
+  }))
+);
 
 interface AuthScreenProps {
   onLogin: (user: User) => void;
@@ -31,6 +38,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
       }
     });
   }, []);
+
+  const [isDeveloperMode, setIsDeveloperMode] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return window.location.hash.toLowerCase().includes('dev-setup');
+    }
+    return false;
+  });
 
   const [viewMode, setViewMode] = useState<'SIGN_IN' | 'REGISTER'>(() => {
     if (typeof window !== 'undefined') {
@@ -188,6 +202,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
       setIsSubmittingReg(false);
     }
   };
+
+  if (isDeveloperMode) {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="min-h-[100dvh] bg-[#0B0F17] flex items-center justify-center">
+            <div className="w-7 h-7 rounded-full border-2 border-emerald-500/30 border-t-emerald-400 animate-spin" />
+          </div>
+        }
+      >
+        <DeveloperSetupConsole
+          onClose={() => {
+            setIsDeveloperMode(false);
+            if (typeof window !== 'undefined' && window.location.hash.includes('dev-setup')) {
+              try {
+                window.location.hash = 'signin';
+              } catch {
+                // ignore
+              }
+            }
+          }}
+        />
+      </React.Suspense>
+    );
+  }
 
   return (
     <div className="min-h-[100dvh] bg-[#0B0F17] flex flex-col items-center justify-center p-4 selection:bg-emerald-500/30">
@@ -432,6 +471,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
 
         {/* Dedicated PWA Install Card for Mobile Staff (Disappears once installed) */}
         <PWAInstallCard className="mt-3 sm:mt-4" />
+
+        {/* Subtle Developer Setup Entry */}
+        <div className="mt-4 text-center">
+          <button
+            type="button"
+            onClick={() => {
+              setIsDeveloperMode(true);
+              if (typeof window !== 'undefined') {
+                try {
+                  window.location.hash = 'dev-setup';
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-medium text-slate-500 hover:text-emerald-400 transition-colors cursor-pointer"
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span>Developer Setup</span>
+          </button>
+        </div>
       </div>
     </div>
   );

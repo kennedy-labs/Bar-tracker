@@ -19,9 +19,12 @@ import {
   StockAdditionRecord,
   HandoverDraft,
   Loan,
+  GeneralProduct,
+  ProductCategory,
+  ProductUnit,
 } from '../types';
 import { authService } from './auth';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { db, handleFirestoreError, OperationType, firestoreReachablePromise } from './firebase';
 import {
   collection,
   doc,
@@ -33,6 +36,7 @@ import {
   query,
   where,
   limit,
+  writeBatch,
   Unsubscribe,
 } from 'firebase/firestore';
 
@@ -40,6 +44,7 @@ const FIRESTORE_COLLECTIONS = {
   BUSINESSES: 'businesses',
   USERS: 'users',
   PRODUCTS: 'products',
+  GENERAL_PRODUCTS: 'generalProducts',
   INVENTORY: 'inventory',
   SHIFTS: 'shifts',
   SHIFT_STOCK_ITEMS: 'shiftStockItems',
@@ -59,6 +64,7 @@ const STORAGE_KEYS = {
   PARTNERS: 'bar_track_partners',
   INTER_TRANSFERS: 'bar_track_inter_transfers',
   PRODUCTS: 'bar_track_products',
+  GENERAL_PRODUCTS: 'bar_track_general_products',
   MPESA_ACCOUNTS: 'bar_track_mpesa_accounts',
   MPESA_ACCOUNTS_MAP: 'bar_track_mpesa_accounts_map',
   USERS: 'bar_track_users',
@@ -625,11 +631,16 @@ class StoreService {
         cleanData.updatedAt = new Date().toISOString();
       }
       const currentBizId = this.getCurrentBusinessId();
-      if (!cleanData.businessId && currentBizId && collectionName !== FIRESTORE_COLLECTIONS.BUSINESSES) {
+      if (
+        !cleanData.businessId &&
+        currentBizId &&
+        collectionName !== FIRESTORE_COLLECTIONS.BUSINESSES &&
+        collectionName !== FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS
+      ) {
         cleanData.businessId = currentBizId;
       }
     }
-    if (!this.isOnline()) {
+    if (!this.isOnline() || !(await firestoreReachablePromise)) {
       this.queueOfflineOperation(`SAVE_${collectionName}`, { docId: cleanId, data: cleanData });
       return;
     }
@@ -645,7 +656,7 @@ class StoreService {
     if (!docId || !db) return;
     const cleanId = String(docId).replace(/[^a-zA-Z0-9_-]/g, '_');
     this.syncedDocHashes.delete(`${collectionName}/${cleanId}`);
-    if (!this.isOnline()) {
+    if (!this.isOnline() || !(await firestoreReachablePromise)) {
       this.queueOfflineOperation(`DELETE_${collectionName}`, { docId: cleanId });
       return;
     }
@@ -751,7 +762,7 @@ class StoreService {
   }
 
   public async fetchCoreFirestoreEntities(): Promise<void> {
-    if (typeof window === 'undefined' || !db) return;
+    if (typeof window === 'undefined' || !db || !(await firestoreReachablePromise)) return;
     try {
       const currentBizId = this.getCurrentBusinessId();
       if (currentBizId) {
@@ -796,6 +807,17 @@ class StoreService {
       }
     });
     this.activeTenantUnsubscribers = [];
+
+    firestoreReachablePromise
+      .then((reachable) => {
+        if (!reachable || this.currentListeningBizId !== bizId) return;
+        this.attachTenantSnapshotListeners(bizId);
+      })
+      .catch(() => {});
+  }
+
+  private attachTenantSnapshotListeners(bizId: string): void {
+    if (typeof window === 'undefined' || !db || !bizId) return;
 
     // 2. Attach tenant-scoped query listeners (Strict zero-cross-tenant penetration)
     const tenantCollections = [
@@ -1066,18 +1088,22 @@ class StoreService {
     if (this.firestoreListenersInitialized || typeof window === 'undefined') return;
     this.firestoreListenersInitialized = true;
 
-    try {
-      const currentBizId = this.getCurrentBusinessId();
-      if (currentBizId) {
-        this.rebindTenantListeners(currentBizId);
-      }
-    } catch (err) {
-      console.warn('initFirestoreSync note:', err);
-    }
+    firestoreReachablePromise
+      .then((reachable) => {
+        if (!reachable) return;
+        const session = authService.getActiveSession();
+        const currentBizId = this.getCurrentBusinessId();
+        if (session && session.userId && currentBizId) {
+          this.rebindTenantListeners(currentBizId);
+        }
+      })
+      .catch((err) => {
+        console.warn('initFirestoreSync note:', err);
+      });
   }
 
   public async syncWithCloud(): Promise<{ success: boolean; message: string; syncedCount: number }> {
-    if (!this.isOnline()) {
+    if (!this.isOnline() || !(await firestoreReachablePromise)) {
       return {
         success: false,
         message: 'Device is offline. Changes saved locally in transaction journal.',
@@ -1328,8 +1354,13 @@ class StoreService {
     ownerPinCode?: string;
     seedCatalogTemplate?: boolean;
     initialDrinksText?: string;
+    selectedGeneralProducts?: GeneralProduct[];
+    autoLogin?: boolean;
   }): Promise<{ business: BusinessProfile; user: User }> {
-    this.clearActiveSessionCache();
+    const shouldAutoLogin = params.autoLogin !== false;
+    if (shouldAutoLogin) {
+      this.clearActiveSessionCache();
+    }
     const cleanBizName = params.businessName.trim();
     const cleanPhone = (params.phone || '').trim();
     const cleanOwnerName = (params.ownerName || 'Owner').trim();
@@ -1367,7 +1398,7 @@ class StoreService {
 
     const businesses = this.get<BusinessProfile[]>(STORAGE_KEYS.BUSINESSES, []);
     businesses.push(newBusiness);
-    this.set(STORAGE_KEYS.BUSINESSES, businesses);
+    this.set(STORAGE_KEYS.BUSINESSES, businesses, shouldAutoLogin);
 
     // Hash credentials securely using Web Crypto with unique per-user salts
     const passwordSalt = authService.generateSalt();
@@ -1391,44 +1422,72 @@ class StoreService {
     };
 
     allUsers.push(newUser);
-    this.set(STORAGE_KEYS.USERS, allUsers);
+    this.set(STORAGE_KEYS.USERS, allUsers, shouldAutoLogin);
 
-    // Switch current business to newly created establishment
-    this.set(STORAGE_KEYS.CURRENT_BIZ_ID, newBizId);
+    if (!shouldAutoLogin) {
+      let savedViaRelay = false;
+      try {
+        const resp = await this.raceTimeout(
+          fetch('/api/dev/save-records', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              operations: [
+                { coll: FIRESTORE_COLLECTIONS.BUSINESSES, id: newBusiness.id, data: newBusiness },
+                { coll: FIRESTORE_COLLECTIONS.USERS, id: newUser.id, data: newUser },
+              ],
+            }),
+          }),
+          5000
+        );
+        if (resp.ok) savedViaRelay = true;
+      } catch {
+        // fallback to direct Firestore below
+      }
+      if (!savedViaRelay) {
+        await Promise.all([
+          this.saveToFirestore(FIRESTORE_COLLECTIONS.BUSINESSES, newBusiness.id, newBusiness),
+          this.saveToFirestore(FIRESTORE_COLLECTIONS.USERS, newUser.id, newUser),
+        ]);
+      }
+    }
 
-    // Issue authentic cryptographic session
-    authService.createSession(newUser);
+    if (shouldAutoLogin) {
+      // Switch current business to newly created establishment
+      this.set(STORAGE_KEYS.CURRENT_BIZ_ID, newBizId);
+      // Issue authentic cryptographic session
+      authService.createSession(newUser);
+    }
 
-    // Handle catalog setup (Clean slate without any mock data)
-    const allProducts = this.get<Product[]>(STORAGE_KEYS.PRODUCTS, []);
+    // Handle catalog setup
     const inventoryMap = this.get<Record<string, InventoryItem[]>>(STORAGE_KEYS.INVENTORY_MAP, {});
+    inventoryMap[newBizId] = [];
+    this.set(STORAGE_KEYS.INVENTORY_MAP, inventoryMap, shouldAutoLogin);
 
-    if (params.initialDrinksText && params.initialDrinksText.trim()) {
-      inventoryMap[newBizId] = [];
-      this.set(STORAGE_KEYS.INVENTORY_MAP, inventoryMap);
-
+    if (params.selectedGeneralProducts && params.selectedGeneralProducts.length > 0) {
+      await this.assignGeneralProductsToBusiness(newBizId, params.selectedGeneralProducts);
+    } else if (params.initialDrinksText && params.initialDrinksText.trim()) {
       const parsed = this.parseBulkDrinksText(params.initialDrinksText);
       const valid = parsed.filter((d) => d.name.trim().length > 0 && d.sellingPrice > 0);
       if (valid.length > 0) {
         this.bulkAddProducts(valid);
       }
-    } else {
-      inventoryMap[newBizId] = [];
-      this.set(STORAGE_KEYS.INVENTORY_MAP, inventoryMap);
     }
 
     // Start with zero M-Pesa accounts, waiting for real user input
     const mpesaMap = this.get<Record<string, MpesaAccount[]>>(STORAGE_KEYS.MPESA_ACCOUNTS_MAP, {});
     mpesaMap[newBizId] = [];
-    this.set(STORAGE_KEYS.MPESA_ACCOUNTS_MAP, mpesaMap);
+    this.set(STORAGE_KEYS.MPESA_ACCOUNTS_MAP, mpesaMap, shouldAutoLogin);
 
-    this.addEvent({
-      type: 'INFO',
-      title: 'Business Established',
-      description: `${cleanBizName} created with proprietor account for ${cleanOwnerName}.`,
-      actorName: 'System Setup',
-      severity: 'SUCCESS',
-    });
+    if (shouldAutoLogin) {
+      this.addEvent({
+        type: 'INFO',
+        title: 'Business Established',
+        description: `${cleanBizName} created with proprietor account for ${cleanOwnerName}.`,
+        actorName: 'System Setup',
+        severity: 'SUCCESS',
+      });
+    }
 
     this.notify();
 
@@ -1944,7 +2003,7 @@ class StoreService {
    * to prevent localStorage Role escalation/tampering.
    */
   public async verifyAuthoritativeUser(userId: string): Promise<User | null> {
-    if (!db || !userId) return null;
+    if (!db || !userId || !(await firestoreReachablePromise)) return null;
     try {
       const uDoc = await getDoc(doc(db, FIRESTORE_COLLECTIONS.USERS, userId));
       if (uDoc.exists()) {
@@ -1990,7 +2049,7 @@ class StoreService {
         return bName === cleanBizName || compactB === compactBizName;
       });
 
-      if (!matchBiz && db && typeof window !== 'undefined') {
+      if (!matchBiz && db && typeof window !== 'undefined' && (await firestoreReachablePromise)) {
         try {
           const bSnap = await getDocs(collection(db, FIRESTORE_COLLECTIONS.BUSINESSES));
           const found = bSnap.docs
@@ -2112,7 +2171,7 @@ class StoreService {
 
     let candidates = findCandidates(userPool);
 
-    if (candidates.length === 0 && db && typeof window !== 'undefined') {
+    if (candidates.length === 0 && db && typeof window !== 'undefined' && (await firestoreReachablePromise)) {
       try {
         const uQ = targetBizId
           ? query(collection(db, FIRESTORE_COLLECTIONS.USERS), where('businessId', '==', targetBizId), where('username', '==', rawInput), limit(1))
@@ -3588,9 +3647,7 @@ class StoreService {
 
     // Delete doc in Firestore
     if (typeof window !== 'undefined' && db) {
-      try {
-        deleteDoc(doc(db, FIRESTORE_COLLECTIONS.STOCK_ADDITIONS, additionId)).catch(() => {});
-      } catch (_) {}
+      void this.deleteFromFirestore(FIRESTORE_COLLECTIONS.STOCK_ADDITIONS, additionId);
     }
 
     const isReduction = record.quantity < 0 || record.adjustmentType === 'REDUCE';
@@ -3750,13 +3807,7 @@ class StoreService {
     this.set(STORAGE_KEYS.EXPENSES, remaining);
 
     if (db && typeof window !== 'undefined') {
-      try {
-        deleteDoc(doc(db, FIRESTORE_COLLECTIONS.EXPENSES, expenseId)).catch((e) => {
-          console.debug('Firestore expense delete error:', e);
-        });
-      } catch (err) {
-        console.debug('Firestore expense delete error:', err);
-      }
+      void this.deleteFromFirestore(FIRESTORE_COLLECTIONS.EXPENSES, expenseId);
     }
 
     this.addEvent({
@@ -4744,15 +4795,9 @@ class StoreService {
 
       // Explicitly delete from Firestore cloud database immediately
       if (typeof window !== 'undefined' && db) {
-        try {
-          deleteDoc(doc(db, FIRESTORE_COLLECTIONS.PRODUCTS, productId)).catch((e) => {
-            console.debug('Firestore product permanent delete error:', e);
-          });
-          const invId = `inv-${bizId}-${productId}`;
-          deleteDoc(doc(db, FIRESTORE_COLLECTIONS.INVENTORY, invId)).catch(() => {});
-        } catch (err) {
-          console.debug('Cloud product deletion exception:', err);
-        }
+        void this.deleteFromFirestore(FIRESTORE_COLLECTIONS.PRODUCTS, productId);
+        const invId = `inv-${bizId}-${productId}`;
+        void this.deleteFromFirestore(FIRESTORE_COLLECTIONS.INVENTORY, invId);
       }
     } else {
       product.isArchived = true;
@@ -5033,6 +5078,399 @@ class StoreService {
         flaggedCount: flaggedIssues.length,
       };
     });
+  }
+
+  // --- Shared General Bar Products Container & Selective Business Assignment ---
+
+  private raceTimeout<T>(promise: Promise<T>, ms = 2500): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout')), ms);
+      promise.then(
+        (val) => {
+          clearTimeout(timer);
+          resolve(val);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        }
+      );
+    });
+  }
+
+  public getGeneralProducts(): GeneralProduct[] {
+    const list = this.get<GeneralProduct[]>(STORAGE_KEYS.GENERAL_PRODUCTS, []);
+    return [...list].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }
+
+  public async fetchGeneralProducts(): Promise<GeneralProduct[]> {
+    if (typeof window === 'undefined') {
+      return this.getGeneralProducts();
+    }
+
+    let items: GeneralProduct[] | null = null;
+
+    try {
+      const resp = await this.raceTimeout(fetch('/api/dev/general-products'), 5000);
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json?.success && Array.isArray(json.items)) {
+          items = (json.items as GeneralProduct[])
+            .filter((item) => item && item.id && item.name)
+            .sort((a, b) => a.name.localeCompare(b.name));
+        }
+      }
+    } catch {
+      // fallback to direct Firestore below
+    }
+
+    if (!items && db && (await firestoreReachablePromise)) {
+      try {
+        const q = query(collection(db, FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS), limit(500));
+        const snap = await this.raceTimeout(getDocs(q), 3000);
+        items = snap.docs
+          .map((d) => d.data() as GeneralProduct)
+          .filter((item) => item && item.id && item.name)
+          .sort((a, b) => a.name.localeCompare(b.name));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS);
+      }
+    }
+
+    if (items) {
+      this.isRemoteMutating = true;
+      this.set(STORAGE_KEYS.GENERAL_PRODUCTS, items, false);
+      this.isRemoteMutating = false;
+      this.notifySubscribersOnly();
+      return items;
+    }
+
+    return this.getGeneralProducts();
+  }
+
+  public async upsertGeneralProduct(input: {
+    id?: string;
+    name: string;
+    buyingPrice: number;
+    sellingPrice: number;
+    category?: ProductCategory;
+    unit?: ProductUnit;
+  }): Promise<GeneralProduct> {
+    const cleanName = input.name.trim().slice(0, 150);
+    if (!cleanName) {
+      throw new Error('Product name is required.');
+    }
+    const buyingPrice = Math.max(0, Number(input.buyingPrice) || 0);
+    const sellingPrice = Math.max(0, Number(input.sellingPrice) || 0);
+    if (sellingPrice <= 0) {
+      throw new Error('Selling price must be greater than 0.');
+    }
+
+    const current = this.getGeneralProducts();
+    const duplicate = current.find(
+      (p) => p.name.trim().toLowerCase() === cleanName.toLowerCase() && p.id !== input.id
+    );
+    if (duplicate) {
+      throw new Error(`"${cleanName}" is already in the general list.`);
+    }
+
+    const slug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40);
+    const cleanId = (
+      input.id || `gen-${slug || 'drink'}-${Date.now().toString(36)}`
+    ).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+
+    const existing = current.find((p) => p.id === cleanId);
+    const record: GeneralProduct = {
+      id: cleanId,
+      name: cleanName,
+      buyingPrice,
+      sellingPrice,
+      category: (input.category || existing?.category || 'BEER') as ProductCategory,
+      unit: (input.unit || existing?.unit || 'BOTTLE') as ProductUnit,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const next = current.filter((p) => p.id !== cleanId);
+    next.push(record);
+    next.sort((a, b) => a.name.localeCompare(b.name));
+    this.set(STORAGE_KEYS.GENERAL_PRODUCTS, next, false);
+
+    let persisted = false;
+    if (typeof window !== 'undefined') {
+      try {
+        const resp = await this.raceTimeout(
+          fetch('/api/dev/general-products', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(record),
+          }),
+          5000
+        );
+        if (resp.ok) persisted = true;
+      } catch {
+        // fallback to direct Firestore
+      }
+    }
+
+    if (!persisted && db && this.isOnline() && (await firestoreReachablePromise)) {
+      try {
+        await this.raceTimeout(
+          setDoc(doc(db, FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS, cleanId), record, { merge: true }),
+          3000
+        );
+        persisted = true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `${FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS}/${cleanId}`);
+      }
+    }
+
+    if (!persisted) {
+      this.queueOfflineOperation(`SAVE_${FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS}`, {
+        docId: cleanId,
+        data: record,
+      });
+    }
+
+    this.notify();
+    return record;
+  }
+
+  public async deleteGeneralProduct(id: string): Promise<void> {
+    if (!id) return;
+    const cleanId = String(id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const current = this.getGeneralProducts().filter((p) => p.id !== id && p.id !== cleanId);
+    this.set(STORAGE_KEYS.GENERAL_PRODUCTS, current, false);
+
+    let deleted = false;
+    if (typeof window !== 'undefined') {
+      try {
+        const resp = await this.raceTimeout(
+          fetch(`/api/dev/general-products/${encodeURIComponent(cleanId)}`, { method: 'DELETE' }),
+          5000
+        );
+        if (resp.ok) deleted = true;
+      } catch {
+        // fallback
+      }
+    }
+
+    if (!deleted && db && this.isOnline() && (await firestoreReachablePromise)) {
+      try {
+        await this.raceTimeout(
+          deleteDoc(doc(db, FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS, cleanId)),
+          3000
+        );
+        deleted = true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `${FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS}/${cleanId}`);
+      }
+    }
+
+    if (!deleted) {
+      this.queueOfflineOperation(`DELETE_${FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS}`, { docId: cleanId });
+    }
+
+    this.notify();
+  }
+
+  public async fetchAllBusinessesForDeveloper(): Promise<BusinessProfile[]> {
+    if (typeof window === 'undefined') {
+      return this.get<BusinessProfile[]>(STORAGE_KEYS.BUSINESSES, []);
+    }
+
+    let list: BusinessProfile[] | null = null;
+    try {
+      const resp = await this.raceTimeout(fetch('/api/dev/businesses'), 5000);
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json?.success && Array.isArray(json.items)) {
+          list = (json.items as BusinessProfile[])
+            .filter((b) => b && b.id && b.name)
+            .sort((a, b) => a.name.localeCompare(b.name));
+        }
+      }
+    } catch {
+      // fallback
+    }
+
+    if (!list && db && (await firestoreReachablePromise)) {
+      try {
+        const snap = await this.raceTimeout(
+          getDocs(query(collection(db, FIRESTORE_COLLECTIONS.BUSINESSES), limit(200))),
+          3000
+        );
+        list = snap.docs
+          .map((d) => d.data() as BusinessProfile)
+          .filter((b) => b && b.id && b.name)
+          .sort((a, b) => a.name.localeCompare(b.name));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.BUSINESSES);
+      }
+    }
+
+    if (list) {
+      this.isRemoteMutating = true;
+      this.set(STORAGE_KEYS.BUSINESSES, list, false);
+      this.isRemoteMutating = false;
+      return list;
+    }
+
+    return this.get<BusinessProfile[]>(STORAGE_KEYS.BUSINESSES, []);
+  }
+
+  public async fetchProductsForBusiness(bizId: string): Promise<Product[]> {
+    if (!bizId) return [];
+    if (typeof window === 'undefined') {
+      return this.getProducts(true, bizId);
+    }
+
+    try {
+      const resp = await this.raceTimeout(
+        fetch(`/api/dev/businesses/${encodeURIComponent(bizId)}/products`),
+        5000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json?.success && Array.isArray(json.items)) {
+          return json.items as Product[];
+        }
+      }
+    } catch {
+      // fallback
+    }
+
+    if (db && (await firestoreReachablePromise)) {
+      try {
+        const q = query(
+          collection(db, FIRESTORE_COLLECTIONS.PRODUCTS),
+          where('businessId', '==', bizId),
+          limit(500)
+        );
+        const snap = await this.raceTimeout(getDocs(q), 3000);
+        return snap.docs.map((d) => d.data() as Product).filter((p) => p && p.id);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTIONS.PRODUCTS);
+      }
+    }
+
+    return this.getProducts(true, bizId);
+  }
+
+  public async assignGeneralProductsToBusiness(
+    bizId: string,
+    templates: GeneralProduct[]
+  ): Promise<Product[]> {
+    if (!bizId || !templates.length) return [];
+
+    const existingRemote = await this.fetchProductsForBusiness(bizId);
+    const existingTemplateIds = new Set(
+      existingRemote.map((p) => p.sourceTemplateId).filter((v): v is string => !!v)
+    );
+    const existingNames = new Set(
+      existingRemote.map((p) => (p.name || '').trim().toLowerCase()).filter(Boolean)
+    );
+
+    const now = new Date().toISOString();
+    const createdProducts: Product[] = [];
+    const createdInventory: Array<InventoryItem & { businessId: string }> = [];
+
+    templates.forEach((tpl, index) => {
+      const cleanName = (tpl.name || '').trim().slice(0, 150);
+      if (!cleanName) return;
+      if (existingTemplateIds.has(tpl.id) || existingNames.has(cleanName.toLowerCase())) {
+        return;
+      }
+      existingNames.add(cleanName.toLowerCase());
+
+      const uniqueSuffix = `${Date.now().toString(36)}${index.toString(36)}`;
+      const prodId = `prod-${uniqueSuffix}-${Math.random().toString(36).substring(2, 6)}`.slice(0, 128);
+      const product: Product = {
+        id: prodId,
+        businessId: bizId,
+        sourceTemplateId: tpl.id,
+        name: cleanName,
+        category: tpl.category || 'BEER',
+        unit: tpl.unit || 'BOTTLE',
+        sellingPrice: Math.max(0, Number(tpl.sellingPrice) || 0),
+        buyingPrice: Math.max(0, Number(tpl.buyingPrice) || 0),
+        reorderLevel: 5,
+        isArchived: false,
+      };
+      createdProducts.push(product);
+
+      const invId = `inv-${bizId}-${prodId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+      createdInventory.push({
+        id: invId,
+        businessId: bizId,
+        productId: prodId,
+        quantityOnHand: 0,
+        updatedAt: now,
+      });
+    });
+
+    if (createdProducts.length === 0) return [];
+
+    // Update local caches cleanly without wiping other businesses
+    const localProducts = this.get<Product[]>(STORAGE_KEYS.PRODUCTS, []);
+    this.set(STORAGE_KEYS.PRODUCTS, [...localProducts, ...createdProducts], false);
+
+    const invMap = this.get<Record<string, InventoryItem[]>>(STORAGE_KEYS.INVENTORY_MAP, {});
+    invMap[bizId] = [...(invMap[bizId] || []), ...createdInventory];
+    this.set(STORAGE_KEYS.INVENTORY_MAP, invMap, false);
+
+    const writeOps: Array<{ coll: string; id: string; data: any }> = [];
+    createdProducts.forEach((p) => {
+      writeOps.push({ coll: FIRESTORE_COLLECTIONS.PRODUCTS, id: p.id, data: { ...p, updatedAt: now } });
+    });
+    createdInventory.forEach((inv) => {
+      writeOps.push({ coll: FIRESTORE_COLLECTIONS.INVENTORY, id: inv.id!, data: inv });
+    });
+
+    let persisted = false;
+    if (typeof window !== 'undefined') {
+      try {
+        const resp = await this.raceTimeout(
+          fetch('/api/dev/save-records', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ operations: writeOps }),
+          }),
+          6000
+        );
+        if (resp.ok) persisted = true;
+      } catch {
+        // fallback to direct Firestore below
+      }
+    }
+
+    if (!persisted && db && this.isOnline() && (await firestoreReachablePromise)) {
+      try {
+        for (let i = 0; i < writeOps.length; i += 200) {
+          const chunk = writeOps.slice(i, i + 200);
+          const batch = writeBatch(db);
+          chunk.forEach((op) => {
+            batch.set(doc(db, op.coll, op.id), JSON.parse(JSON.stringify(op.data)), { merge: true });
+          });
+          await this.raceTimeout(batch.commit(), 3000);
+        }
+        persisted = true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, FIRESTORE_COLLECTIONS.PRODUCTS);
+      }
+    }
+
+    if (!persisted) {
+      writeOps.forEach((op) => {
+        this.queueOfflineOperation(`SAVE_${op.coll}`, { docId: op.id, data: op.data });
+      });
+    }
+
+    this.notify();
+    return createdProducts;
   }
 }
 

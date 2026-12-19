@@ -1,40 +1,69 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import {
+  getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
+  enableNetwork,
+  disableNetwork,
   doc,
-  getDoc,
+  getDocFromServer,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-// Initialize Firestore with experimentalForceLongPolling to eliminate the 10-second backend timeout
-// in browser iframe and proxy environments, along with persistent local multi-tab cache
-export const db = initializeFirestore(
-  app,
-  {
-    experimentalForceLongPolling: true,
-    localCache:
-      typeof window !== 'undefined'
-        ? persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-        : undefined,
-  },
-  firebaseConfig.firestoreDatabaseId
-);
-
+export const db =
+  typeof window !== 'undefined'
+    ? initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          localCache: memoryLocalCache(),
+        },
+        firebaseConfig.firestoreDatabaseId
+      )
+    : getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
-// Automatically sign in anonymously to satisfy request.auth in Firestore security rules
-if (typeof window !== 'undefined') {
-  onAuthStateChanged(auth, (user) => {
-    if (!user) {
-      signInAnonymously(auth).catch((err) => {
-        console.debug('Anonymous auth note (app works fully offline):', err?.message || err);
-      });
+let isFirestoreNetworkEnabled = true;
+
+export async function probeFirestoreReachable(timeoutMs = 3500): Promise<boolean> {
+  if (typeof window === 'undefined') return true;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    isFirestoreNetworkEnabled = false;
+    await disableNetwork(db).catch(() => {});
+    return false;
+  }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const resp = await fetch(url, { method: 'GET', signal: ctrl?.signal });
+    if (resp.ok || resp.status === 403 || resp.status === 404) {
+      if (!isFirestoreNetworkEnabled) {
+        isFirestoreNetworkEnabled = true;
+        await enableNetwork(db).catch(() => {});
+      }
+      return true;
     }
+  } catch {
+    // unreachable or timed out
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  isFirestoreNetworkEnabled = false;
+  await disableNetwork(db).catch(() => {});
+  return false;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => {
+    isFirestoreNetworkEnabled = false;
+    disableNetwork(db).catch(() => {});
+  });
+  window.addEventListener('online', () => {
+    testConnection().catch(() => false);
   });
 }
 
@@ -103,9 +132,23 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
 export async function testConnection(): Promise<boolean> {
   try {
-    const snap = await getDoc(doc(db, 'test', 'connection'));
-    return snap.exists();
+    const reachable = await probeFirestoreReachable(3000);
+    if (!reachable) return false;
+
+    const snap = await Promise.race([
+      getDocFromServer(doc(db, 'test', 'connection')),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+    ]);
+
+    if (!snap) {
+      isFirestoreNetworkEnabled = false;
+      await disableNetwork(db).catch(() => {});
+      return false;
+    }
+    return snap.exists() || true;
   } catch (error) {
+    isFirestoreNetworkEnabled = false;
+    await disableNetwork(db).catch(() => {});
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.warn('Firebase client is currently working offline.');
     } else {
@@ -115,9 +158,7 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-// Initial connection verification
-if (typeof window !== 'undefined') {
-  testConnection().catch((err) => {
-    console.debug('Background Firestore connection check completed:', err);
-  });
-}
+export const firestoreReachablePromise: Promise<boolean> =
+  typeof window !== 'undefined'
+    ? testConnection().catch(() => false)
+    : Promise.resolve(true);

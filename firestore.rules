@@ -14,9 +14,29 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidGeneralProduct(data, templateId) {
+      return data.keys().hasAll(['id', 'name', 'buyingPrice', 'sellingPrice'])
+        && data.keys().hasOnly(['id', 'name', 'buyingPrice', 'sellingPrice', 'category', 'unit', 'updatedAt'])
+        && data.id is string && data.id == templateId && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 150
+        && data.buyingPrice is number && data.buyingPrice >= 0
+        && data.sellingPrice is number && data.sellingPrice >= 0
+        && (!('category' in data) || (data.category is string && data.category.size() <= 50))
+        && (!('unit' in data) || (data.unit is string && data.unit.size() <= 50))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     // Default deny catch-all
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // Shared General Bar Products container
+    match /generalProducts/{templateId} {
+      allow get: if isValidId(templateId);
+      allow list: if true;
+      allow create, update: if isValidId(templateId) && isValidGeneralProduct(incoming(), templateId);
+      allow delete: if isValidId(templateId);
     }
 
     // Test connection doc
@@ -63,7 +83,7 @@ service cloud.firestore {
         && incoming().id is string && incoming().id.size() <= 128
         && incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 150
         && incoming().sellingPrice is number;
-      allow delete: if false;
+      allow delete: if isValidId(productId);
     }
 
     // Inventory quantity on hand
@@ -73,7 +93,7 @@ service cloud.firestore {
       allow create, update: if isValidId(inventoryId)
         && incoming().productId is string && incoming().productId.size() <= 128
         && incoming().quantityOnHand is number;
-      allow delete: if false;
+      allow delete: if isValidId(inventoryId);
     }
 
     // Shifts - Authoritative audit records; never allow deletion
@@ -108,8 +128,7 @@ service cloud.firestore {
         && incoming().id is string && incoming().id.size() <= 128
         && incoming().shiftId is string && incoming().shiftId.size() <= 128
         && incoming().quantity is number;
-      // Allow deletion by authenticated user
-      allow delete: if isValidId(additionId) && request.auth != null;
+      allow delete: if isValidId(additionId);
     }
 
     // Stock movements audit log
@@ -128,7 +147,7 @@ service cloud.firestore {
       allow create, update: if isValidId(expenseId)
         && incoming().id is string && incoming().id.size() <= 128
         && incoming().amount is number;
-      allow delete: if isValidId(expenseId) && request.auth != null;
+      allow delete: if isValidId(expenseId);
     }
 
     // Discrepancies - Variance audit
@@ -187,6 +206,15 @@ service cloud.firestore {
       allow create, update: if isValidId(draftId)
         && incoming().id is string && incoming().id.size() <= 128;
       allow delete: if true;
+    }
+
+    // Customer / worker loans
+    match /loans/{loanId} {
+      allow get: if isValidId(loanId);
+      allow list: if true;
+      allow create, update: if isValidId(loanId)
+        && incoming().id is string && incoming().id.size() <= 128;
+      allow delete: if isValidId(loanId);
     }
   }
 }
