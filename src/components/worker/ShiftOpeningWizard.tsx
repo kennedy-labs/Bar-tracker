@@ -15,6 +15,15 @@ import {
   kesToMakali,
 } from '../../utils/makali';
 import {
+  isKegProduct,
+  getKegConfig,
+  clampKegGrossKg,
+  kegToCompatCount,
+  resolveInventoryKeg,
+  resolveOpeningKeg,
+  formatKegBadge,
+} from '../../utils/keg';
+import {
   Smartphone,
   Coins,
   X,
@@ -37,6 +46,7 @@ interface ShiftOpeningWizardProps {
     openingMpesaBalance: number;
     physicalCounts: Record<string, number>;
     measuredCounts?: Record<string, { units: number; remainderKes: number }>;
+    kegCounts?: Record<string, { activeTankGrossKg: number; pendingTanks: number }>;
     inconsistencyNote?: string;
   }) => void;
   isRevision?: boolean;
@@ -111,11 +121,35 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
     return map;
   }, [products, inventory, isRevision, activeShift, shiftStockItems]);
 
+  const systemKeg = useMemo(() => {
+    const map: Record<string, { activeTankGrossKg: number; pendingTanks: number }> = {};
+    products.forEach((p) => {
+      if (!isKegProduct(p)) return;
+      if (isRevision && activeShift) {
+        const ssi = shiftStockItems.find((s) => s.productId === p.id);
+        const st = resolveOpeningKeg(ssi, p);
+        map[p.id] = { activeTankGrossKg: st.activeTankGrossKg, pendingTanks: st.pendingTanks };
+      } else {
+        const inv = inventory.find((i) => i.productId === p.id);
+        const st = resolveInventoryKeg(inv, p);
+        map[p.id] = { activeTankGrossKg: st.activeTankGrossKg, pendingTanks: st.pendingTanks };
+      }
+    });
+    return map;
+  }, [products, inventory, isRevision, activeShift, shiftStockItems]);
+
   const [counts, setCounts] = useState<Record<string, number>>(() => ({ ...systemCounts }));
   const [makaliCounts, setMakaliCounts] = useState<Record<string, { units: number; remainderKes: number }>>(() => {
     const init: Record<string, { units: number; remainderKes: number }> = {};
     Object.entries(systemMakali).forEach(([id, val]) => {
       init[id] = { units: val.units, remainderKes: val.remainderKes };
+    });
+    return init;
+  });
+  const [kegCounts, setKegCounts] = useState<Record<string, { activeTankGrossKg: number; pendingTanks: number }>>(() => {
+    const init: Record<string, { activeTankGrossKg: number; pendingTanks: number }> = {};
+    Object.entries(systemKeg).forEach(([id, val]) => {
+      init[id] = { ...val };
     });
     return init;
   });
@@ -139,6 +173,11 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
 
   const mismatchItems = useMemo(() => {
     return products.filter((p) => {
+      if (isKegProduct(p)) {
+        const sys = systemKeg[p.id];
+        const cur = kegCounts[p.id] || sys;
+        return !sys || cur.activeTankGrossKg !== sys.activeTankGrossKg || cur.pendingTanks !== sys.pendingTanks;
+      }
       if (isUnitPlusCashProduct(p)) {
         const price = getMakaliUnitPrice(p);
         const sys = systemMakali[p.id] || normalizeMakali(0, 0, price);
@@ -148,7 +187,7 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
       }
       return (counts[p.id] ?? systemCounts[p.id] ?? 0) !== (systemCounts[p.id] ?? 0);
     });
-  }, [products, counts, systemCounts, makaliCounts, systemMakali]);
+  }, [products, counts, systemCounts, makaliCounts, systemMakali, kegCounts, systemKeg]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -185,6 +224,7 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
       openingMpesaBalance: parseFloat(openingMpesaBalance) || 0,
       physicalCounts: counts,
       measuredCounts: makaliCounts,
+      kegCounts,
       inconsistencyNote: inconsistencyNote.trim() || undefined,
     });
   };
@@ -354,6 +394,77 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                   {/* Items */}
                   <div className="max-h-64 overflow-y-auto divide-y divide-line-soft border border-line rounded-xl bg-surface">
                     {filteredProducts.map((p) => {
+                      if (isKegProduct(p)) {
+                        const cfg = getKegConfig(p);
+                        const sys = systemKeg[p.id] || { activeTankGrossKg: cfg.fullWeightKg, pendingTanks: 0 };
+                        const cur = kegCounts[p.id] || sys;
+                        const changed = cur.activeTankGrossKg !== sys.activeTankGrossKg || cur.pendingTanks !== sys.pendingTanks;
+                        return (
+                          <div key={p.id} className="p-3 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-content truncate">{p.name}</div>
+                                <div className="text-[11px] text-muted font-mono tabular-nums mt-0.5">
+                                  Expected {formatKegBadge(sys)}
+                                </div>
+                              </div>
+                              {changed && (
+                                <span className="text-[11px] font-mono font-bold text-warn shrink-0">
+                                  {formatKegBadge(cur)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] font-mono uppercase text-muted">Open (kg)</label>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  inputMode="decimal"
+                                  min={cfg.emptyWeightKg}
+                                  max={cfg.fullWeightKg}
+                                  value={cur.activeTankGrossKg}
+                                  onChange={(e) => {
+                                    const val = parseFloat(e.target.value);
+                                    const nextGross = Number.isFinite(val) ? clampKegGrossKg(val, p) : cfg.emptyWeightKg;
+                                    setKegCounts((prev) => ({
+                                      ...prev,
+                                      [p.id]: { ...cur, activeTankGrossKg: nextGross },
+                                    }));
+                                    setCounts((prev) => ({
+                                      ...prev,
+                                      [p.id]: kegToCompatCount(nextGross, cur.pendingTanks, p),
+                                    }));
+                                  }}
+                                  className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line-strong text-center font-mono text-sm font-bold text-content tabular-nums focus:outline-none focus:border-brand"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-mono uppercase text-muted">Pending Tanks</label>
+                                <input
+                                  type="number"
+                                  step="1"
+                                  inputMode="numeric"
+                                  min="0"
+                                  value={cur.pendingTanks}
+                                  onChange={(e) => {
+                                    const nextP = Math.max(0, Math.floor(parseFloat(e.target.value) || 0));
+                                    setKegCounts((prev) => ({
+                                      ...prev,
+                                      [p.id]: { ...cur, pendingTanks: nextP },
+                                    }));
+                                    setCounts((prev) => ({
+                                      ...prev,
+                                      [p.id]: kegToCompatCount(cur.activeTankGrossKg, nextP, p),
+                                    }));
+                                  }}
+                                  className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line-strong text-center font-mono text-sm font-bold text-content tabular-nums focus:outline-none focus:border-brand"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
                       if (isUnitPlusCashProduct(p)) {
                         const price = getMakaliUnitPrice(p);
                         const volLabel = getContainerVolumeLabel(p);

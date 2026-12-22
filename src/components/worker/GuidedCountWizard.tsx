@@ -18,6 +18,14 @@ import {
   makaliToCompatNumber,
 } from '../../utils/makali';
 import {
+  isKegProduct,
+  getKegConfig,
+  clampKegGrossKg,
+  kegToCompatCount,
+  resolveCurrentKeg,
+  calculateKegShiftSales,
+} from '../../utils/keg';
+import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -216,12 +224,10 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
   };
 
   const setKegClosing = (product: Product, grossWeightKg: number) => {
-    const fullWt = product.fullWeightKg || 60;
-    const emptyWt = product.emptyWeightKg || 12;
-    const netPerTank = Math.max(1, fullWt - emptyWt);
-    const cleanGross = Math.max(0, grossWeightKg);
-    const netClosingKg = Math.max(0, cleanGross - emptyWt);
-    const effectivePhysical = netClosingKg / netPerTank;
+    const cleanGross = clampKegGrossKg(grossWeightKg, product);
+    const ssi = ssiMap.get(product.id);
+    const curState = resolveCurrentKeg(ssi, product);
+    const effectivePhysical = kegToCompatCount(cleanGross, curState.pendingTanks, product);
 
     store.updateShiftStockItemRow({
       shiftId: shift.id,
@@ -472,6 +478,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                 const isVerified = countedSet.has(p.id) || ssi?.closingPhysicalCount !== undefined;
 
                 const isMakali = isUnitPlusCashProduct(p);
+                const isKeg = isKegProduct(p);
                 const volLabel = getContainerVolumeLabel(p);
                 const makaliPrice = isMakali ? getMakaliUnitPrice(p) : 0;
                 const openMakali = isMakali
@@ -496,11 +503,27 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   ? calculateMakaliSold(availMakali!, closeMakali!, makaliPrice)
                   : null;
 
-                const sold = isMakali
+                const kegCfg = isKeg ? getKegConfig(p) : null;
+                const kegCurState = isKeg ? resolveCurrentKeg(ssi, p) : null;
+                const rawKegStr = localInputs[`${p.id}_keg`];
+                const liveKegGross = isKeg
+                  ? (rawKegStr !== undefined && rawKegStr !== '' && Number.isFinite(parseFloat(rawKegStr))
+                      ? parseFloat(rawKegStr)
+                      : kegCurState!.activeTankGrossKg)
+                  : 0;
+                const kegCalc = isKeg && ssi
+                  ? calculateKegShiftSales(ssi, p, liveKegGross)
+                  : null;
+
+                const sold = isKeg
+                  ? (kegCalc?.totalSoldKg ?? 0)
+                  : isMakali
                   ? makaliCalc!.sold.totalKes
                   : Math.round(Math.max(0, available - closing) * 100) / 100;
                 const rate = p.sellingPrice || 0;
-                const revenue = isMakali
+                const revenue = isKeg
+                  ? (kegCalc?.revenue ?? 0)
+                  : isMakali
                   ? makaliCalc!.sold.totalKes
                   : Math.round(sold * rate * 100) / 100;
                 const displayInput = localInputs[p.id] !== undefined ? localInputs[p.id] : String(closing);
@@ -520,7 +543,12 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                           </span>
                         </div>
                         <div className="text-xs text-muted font-mono tabular-nums mt-0.5 sm:pl-5.5">
-                          {isMakali ? (
+                          {isKeg && kegCalc && kegCfg ? (
+                            <>
+                              Open {kegCalc.openingTankGrossKg}kg · Pending {kegCalc.pendingTanks} · KES{' '}
+                              {kegCfg.sellingPricePerTank.toLocaleString()}/tank
+                            </>
+                          ) : isMakali ? (
                             <>
                               Open {formatMakali(openMakali!.units, openMakali!.remainderKes, makaliPrice, p)} ·{' '}
                               {formatMakaliDelta(added, makaliPrice, undefined, undefined, p)} · Avail{' '}
@@ -542,7 +570,11 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                             sold > 0 ? 'text-brand-strong' : 'text-muted'
                           }`}
                         >
-                          {isMakali
+                          {isKeg
+                            ? sold > 0
+                              ? `Sold ${sold}kg`
+                              : '0kg sold'
+                            : isMakali
                             ? makaliCalc!.sold.totalKes > 0
                               ? `Sold ${formatMakali(makaliCalc!.sold.units, makaliCalc!.sold.remainderKes, makaliPrice, p)}`
                               : '0 sold'
@@ -633,36 +665,83 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                           Left: {formatMakaliWithCash(closeMakali!.units, closeMakali!.remainderKes, makaliPrice, p)}
                         </div>
                       </div>
-                    ) : p.measurementMode === 'KEG' ? (
-                      <div className="sm:pl-5.5 pt-1 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[10px] font-mono uppercase text-muted">Scale Gross Weight (kg)</label>
-                          <span className="text-[10px] font-mono text-brand-strong">
-                            Tare: {p.emptyWeightKg || 12}kg · Net:{' '}
-                            {Math.max(
-                              0,
-                              (parseFloat(localInputs[`${p.id}_keg`] ?? String(ssi?.closingGrossWeightKg ?? (closing * ((p.fullWeightKg || 60) - (p.emptyWeightKg || 12)) + (p.emptyWeightKg || 12)))) || 0) -
-                                (p.emptyWeightKg || 12)
-                            ).toFixed(1)}
-                            kg
+                    ) : isKeg && kegCfg && kegCalc ? (
+                      <div className="sm:pl-5.5 pt-1 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-mono">
+                          <span className="text-muted">Weight (kg)</span>
+                          <span className={kegCalc.status === 'EMPTY' ? 'text-rose-300 font-bold' : kegCalc.status === 'LOW' ? 'text-amber-300 font-bold' : 'text-brand-strong'}>
+                            Net: {kegCalc.currentNetKg}kg · {kegCfg.emptyWeightKg}–{kegCfg.fullWeightKg}kg
                           </span>
                         </div>
-                        <input
-                          type="number"
-                          step="any"
-                          inputMode="decimal"
-                          min="0"
-                          value={localInputs[`${p.id}_keg`] !== undefined ? localInputs[`${p.id}_keg`] : String(ssi?.closingGrossWeightKg ?? (closing * ((p.fullWeightKg || 60) - (p.emptyWeightKg || 12)) + (p.emptyWeightKg || 12)))}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: val }));
-                          }}
-                          onBlur={() => {
-                            const gross = parseFloat(localInputs[`${p.id}_keg`] ?? String(ssi?.closingGrossWeightKg ?? 0)) || 0;
-                            setKegClosing(p, gross);
-                          }}
-                          className="w-full min-h-[42px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            step="any"
+                            inputMode="decimal"
+                            min={kegCfg.emptyWeightKg}
+                            max={kegCfg.fullWeightKg}
+                            value={localInputs[`${p.id}_keg`] !== undefined ? localInputs[`${p.id}_keg`] : String(kegCurState!.activeTankGrossKg)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: val }));
+                            }}
+                            onBlur={() => {
+                              const raw = localInputs[`${p.id}_keg`];
+                              if (raw === undefined || raw === '') return;
+                              const gross = parseFloat(raw);
+                              if (Number.isFinite(gross)) {
+                                const clamped = clampKegGrossKg(gross, p);
+                                setKegClosing(p, clamped);
+                                setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: String(clamped) }));
+                              }
+                            }}
+                            className={`flex-1 min-h-[44px] rounded-xl bg-ink-soft border px-3 text-sm font-mono font-bold text-content tabular-nums focus:outline-none focus:border-brand ${
+                              kegCalc.status === 'EMPTY' ? 'border-rose-500/60' : kegCalc.status === 'LOW' ? 'border-amber-500/60' : 'border-line'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setKegClosing(p, kegCfg.emptyWeightKg);
+                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: String(kegCfg.emptyWeightKg) }));
+                            }}
+                            className="min-h-[44px] px-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs font-bold cursor-pointer shrink-0"
+                          >
+                            Empty
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              store.addKegPendingTank({
+                                productId: p.id,
+                                count: 1,
+                                shiftId: shift.id,
+                                actorName: shift.workerName,
+                              });
+                              onToast?.(`${p.name}: +1 Tank`);
+                            }}
+                            className="min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content text-xs font-bold cursor-pointer shrink-0"
+                          >
+                            + Tank
+                          </button>
+                        </div>
+                        {kegCalc.status === 'EMPTY' && kegCalc.pendingTanks > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              store.switchKegTank({
+                                productId: p.id,
+                                shiftId: shift.id,
+                                actorName: shift.workerName,
+                              });
+                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: String(kegCfg.fullWeightKg) }));
+                              onToast?.(`${p.name}: ${kegCfg.fullWeightKg}kg Active`);
+                            }}
+                            className="w-full min-h-[44px] rounded-xl bg-brand hover:bg-brand-strong text-ink text-xs font-bold cursor-pointer"
+                          >
+                            Switch Tank ({kegCfg.fullWeightKg}kg)
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className="flex items-center justify-between gap-1.5 sm:gap-2 sm:pl-5.5">

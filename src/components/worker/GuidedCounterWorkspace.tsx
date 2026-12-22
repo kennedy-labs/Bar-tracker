@@ -14,6 +14,11 @@ import {
   formatMakaliWithCash,
 } from '../../utils/makali';
 import {
+  isKegProduct,
+  resolveCurrentKeg,
+  formatKegBadge,
+} from '../../utils/keg';
+import {
   CheckCircle2,
   PackagePlus,
   AlertTriangle,
@@ -117,6 +122,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
             openingMpesaBalance,
             physicalCounts,
             measuredCounts,
+            kegCounts,
             inconsistencyNote,
           }) => {
             store.openShift({
@@ -127,6 +133,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
               openingMpesaBalance,
               physicalCounts,
               measuredCounts,
+              kegCounts,
               inconsistencyNote,
             });
             setIsWizardOpen(false);
@@ -334,7 +341,9 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-semibold text-content truncate">{p.name}</div>
                           <div className="text-xs text-muted font-mono tabular-nums">
-                            {isUnitPlusCashProduct(p) && ssi
+                            {isKegProduct(p) && ssi
+                              ? formatKegBadge(resolveCurrentKeg(ssi, p))
+                              : isUnitPlusCashProduct(p) && ssi
                               ? (() => {
                                   const m = resolveAvailableMakali(ssi, p);
                                   return `Avail ${formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(p), p)}`;
@@ -343,26 +352,46 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuickActionProductId(p.id);
-                              setQuickActionMode('RESTOCK');
-                            }}
-                            className="min-h-[44px] px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-400 text-xs font-semibold cursor-pointer active:scale-95"
-                          >
-                            + Add
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuickActionProductId(p.id);
-                              setQuickActionMode('REDUCE');
-                            }}
-                            className="min-h-[44px] px-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-400 text-xs font-semibold cursor-pointer active:scale-95"
-                          >
-                            - Subtract
-                          </button>
+                          {isKegProduct(p) ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                store.addKegPendingTank({
+                                  productId: p.id,
+                                  count: 1,
+                                  shiftId: activeShiftId,
+                                  actorName: currentUser.name,
+                                });
+                                showToast(`${p.name}: +1 Tank`);
+                              }}
+                              className="min-h-[44px] px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-400 text-xs font-semibold cursor-pointer active:scale-95"
+                            >
+                              + Tank
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuickActionProductId(p.id);
+                                  setQuickActionMode('RESTOCK');
+                                }}
+                                className="min-h-[44px] px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-400 text-xs font-semibold cursor-pointer active:scale-95"
+                              >
+                                + Add
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuickActionProductId(p.id);
+                                  setQuickActionMode('REDUCE');
+                                }}
+                                className="min-h-[44px] px-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-400 text-xs font-semibold cursor-pointer active:scale-95"
+                              >
+                                - Subtract
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     );

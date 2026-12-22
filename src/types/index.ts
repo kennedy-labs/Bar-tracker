@@ -52,6 +52,7 @@ export interface Product {
   volumeTotal?: number;  // For Muratina total volume (e.g. 10 litres)
   fullWeightKg?: number; // For Keg full tank gross weight (e.g. 60kg)
   emptyWeightKg?: number;// For Keg empty tank tare weight (e.g. 12kg)
+  lowStockWeightKg?: number; // For Keg editable gross kg low-stock alert trigger
 }
 
 export interface GeneralProduct {
@@ -80,6 +81,9 @@ export interface InventoryItem {
   // Exact integer Makali fields (whole units + extra KES)
   unitsOnHand?: number;
   valueRemainder?: number;
+  // Exact Keg tank state (active open tank gross kg + queued sealed full tanks)
+  activeTankGrossKg?: number;
+  pendingTanks?: number;
 }
 
 export type MpesaAccountType =
@@ -137,6 +141,13 @@ export interface ShiftStockItem {
   closingValueRemainder?: number;
   closingLitres?: number;
   closingGrossWeightKg?: number;
+
+  // Keg tank lifecycle tracking within a shift
+  openingTankGrossKg?: number;
+  openingPendingTanks?: number;
+  pendingTanks?: number;
+  tanksSwitchedCount?: number;
+  tanksFinishedSoldKg?: number;
 
   // Exact integer cash reconciliation outputs for Makali
   soldUnits?: number;

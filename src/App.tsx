@@ -3,6 +3,7 @@ import { User } from './types';
 import { store } from './services/store';
 import { authService } from './services/auth';
 import { TopBar } from './components/common/TopBar';
+import { KegAlertBanner } from './components/common/KegAlertBanner';
 import { navigationHistory } from './services/navigationHistory';
 
 const AuthScreen = lazy(() =>
@@ -120,7 +121,7 @@ export default function App() {
   };
 
   // tick triggers re-render whenever store state mutates
-  const [, setTick] = useState<number>(0);
+  const [tick, setTick] = useState<number>(0);
   useEffect(() => {
     const unsubscribe = store.subscribe(() => {
       setTick((t) => t + 1);
@@ -227,6 +228,7 @@ export default function App() {
 
       {/* Main Workspace Body */}
       <main className={`flex-1 px-3 py-3 sm:p-4 md:p-6 max-w-7xl mx-auto w-full ${currentUser.role === 'OWNER' ? 'pb-24 md:pb-12' : 'pb-20 md:pb-10'}`}>
+        <KegAlertBanner currentUser={currentUser} tick={tick} />
         <Suspense fallback={<RouteFallback />}>
           {currentUser.role === 'OWNER' ? (
             <OwnerDashboard

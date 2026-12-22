@@ -13,6 +13,12 @@ import {
   formatMakaliWithCash,
 } from '../../utils/makali';
 import {
+  isKegProduct,
+  getKegConfig,
+  resolveInventoryKeg,
+  formatKegBadge,
+} from '../../utils/keg';
+import {
   Wine,
   Plus,
   Search,
@@ -112,8 +118,19 @@ const CountButton: React.FC<CountButtonProps> = ({
       }`}
       title="Edit stock"
     >
-      <span className={`${isUnitPlusCashProduct(product) ? 'text-xs whitespace-nowrap' : 'text-sm'} font-black tabular-nums`}>
-        {isUnitPlusCashProduct(product)
+      <span className={`${isUnitPlusCashProduct(product) || isKegProduct(product) ? 'text-xs whitespace-nowrap' : 'text-sm'} font-black tabular-nums`}>
+        {isKegProduct(product)
+          ? formatKegBadge(
+              resolveInventoryKeg(
+                {
+                  quantityOnHand: stockOnHand,
+                  activeTankGrossKg: undefined,
+                  pendingTanks: undefined,
+                },
+                product
+              )
+            )
+          : isUnitPlusCashProduct(product)
           ? (() => {
               const m = resolveInventoryMakali(
                 { quantityOnHand: stockOnHand },
@@ -236,8 +253,11 @@ export const CatalogManager: React.FC = () => {
   const [measurementMode, setMeasurementMode] = useState<import('../../types').MeasurementMode>('STANDARD');
   const [pricePerUnit, setPricePerUnit] = useState('');
   const [volumeTotal, setVolumeTotal] = useState('');
-  const [fullWeightKg, setFullWeightKg] = useState('');
-  const [emptyWeightKg, setEmptyWeightKg] = useState('');
+  const [fullWeightKg, setFullWeightKg] = useState('60');
+  const [emptyWeightKg, setEmptyWeightKg] = useState('12');
+  const [lowStockWeightKg, setLowStockWeightKg] = useState('21.6');
+  const [initialTankGrossKg, setInitialTankGrossKg] = useState('60');
+  const [initialPendingTanks, setInitialPendingTanks] = useState('0');
   const [formError, setFormError] = useState<string | null>(null);
 
   // Form State for Dedicated Soft Product Editing
@@ -251,6 +271,9 @@ export const CatalogManager: React.FC = () => {
   const [editMeasurementMode, setEditMeasurementMode] = useState<import('../../types').MeasurementMode>('STANDARD');
   const [editPricePerUnit, setEditPricePerUnit] = useState('');
   const [editVolumeTotal, setEditVolumeTotal] = useState('');
+  const [editFullWeightKg, setEditFullWeightKg] = useState('60');
+  const [editEmptyWeightKg, setEditEmptyWeightKg] = useState('12');
+  const [editLowStockWeightKg, setEditLowStockWeightKg] = useState('21.6');
   const [editError, setEditError] = useState<string | null>(null);
 
   // Phone back-button integration: close any open product modal on phone back
@@ -293,7 +316,9 @@ export const CatalogManager: React.FC = () => {
 
       const inv = inventoryMap.get(p.id);
       const stockOnHand = inv ? inv.quantityOnHand : 0;
-      const isLow = stockOnHand <= (p.reorderLevel ?? 5);
+      const isLow = isKegProduct(p)
+        ? resolveInventoryKeg(inv, p).status !== 'OK'
+        : stockOnHand <= (p.reorderLevel ?? 5);
 
       const matchesStockFilter = stockStatusFilter === 'ALL' || isLow;
 
@@ -345,8 +370,11 @@ export const CatalogManager: React.FC = () => {
    setMeasurementMode(initialMode);
    setPricePerUnit('');
    setVolumeTotal('');
-   setFullWeightKg('');
-   setEmptyWeightKg('');
+   setFullWeightKg('60');
+   setEmptyWeightKg('12');
+   setLowStockWeightKg('21.6');
+   setInitialTankGrossKg('60');
+   setInitialPendingTanks('0');
    setFormError(null);
    setEditingProduct(null);
    setShowAddModal(true);
@@ -367,6 +395,10 @@ export const CatalogManager: React.FC = () => {
    setEditVolumeTotal(
      p.volumeTotal !== undefined && p.volumeTotal !== null ? String(p.volumeTotal) : ''
    );
+   const kegCfg = getKegConfig(p);
+   setEditFullWeightKg(String(kegCfg.fullWeightKg));
+   setEditEmptyWeightKg(String(kegCfg.emptyWeightKg));
+   setEditLowStockWeightKg(String(kegCfg.lowStockWeightKg));
    setEditError(null);
  };
 
@@ -419,8 +451,11 @@ export const CatalogManager: React.FC = () => {
      measurementMode,
      pricePerUnit: isMeasuredCash ? unitCashPrice : (pricePerUnit.trim() !== '' ? parseFloat(pricePerUnit) : undefined),
      volumeTotal: parsedVolumeTotal,
-     fullWeightKg: fullWeightKg.trim() !== '' ? parseFloat(fullWeightKg) : undefined,
-     emptyWeightKg: emptyWeightKg.trim() !== '' ? parseFloat(emptyWeightKg) : undefined,
+     fullWeightKg: measurementMode === 'KEG' && fullWeightKg.trim() !== '' ? parseFloat(fullWeightKg) : undefined,
+     emptyWeightKg: measurementMode === 'KEG' && emptyWeightKg.trim() !== '' ? parseFloat(emptyWeightKg) : undefined,
+     lowStockWeightKg: measurementMode === 'KEG' && lowStockWeightKg.trim() !== '' ? parseFloat(lowStockWeightKg) : undefined,
+     initialTankGrossKg: measurementMode === 'KEG' && initialTankGrossKg.trim() !== '' ? parseFloat(initialTankGrossKg) : undefined,
+     initialPendingTanks: measurementMode === 'KEG' && initialPendingTanks.trim() !== '' ? parseInt(initialPendingTanks, 10) : undefined,
    });
 
    setSavedStockNotice(`Added ${name.trim()} to catalog`);
@@ -475,6 +510,18 @@ export const CatalogManager: React.FC = () => {
              ? parseFloat(editVolumeTotal)
              : undefined)
          : editingProduct.volumeTotal,
+     fullWeightKg:
+       editMeasurementMode === 'KEG' && editFullWeightKg.trim() !== ''
+         ? parseFloat(editFullWeightKg)
+         : editingProduct.fullWeightKg,
+     emptyWeightKg:
+       editMeasurementMode === 'KEG' && editEmptyWeightKg.trim() !== ''
+         ? parseFloat(editEmptyWeightKg)
+         : editingProduct.emptyWeightKg,
+     lowStockWeightKg:
+       editMeasurementMode === 'KEG' && editLowStockWeightKg.trim() !== ''
+         ? parseFloat(editLowStockWeightKg)
+         : editingProduct.lowStockWeightKg,
    });
 
    setSavedStockNotice(`Updated ${editName.trim()} settings (Price: KES ${sell.toLocaleString()})`);
@@ -666,19 +713,40 @@ export const CatalogManager: React.FC = () => {
                     </div>
 
                     {/* b) Count (Read-only; Owner long-presses to edit) */}
-                    <div className={`${isUnitPlusCashProduct(p) ? 'min-w-[92px]' : 'w-14 sm:w-16'} shrink-0 flex justify-center`}>
-                      <CountButton
-                        product={p}
-                        stockOnHand={stockOnHand}
-                        isLow={isLow}
-                        isOut={isOut}
-                        onLongPress={() => {
-                          setAdjustingStockProduct({
-                            product: p,
-                            currentStock: stockOnHand,
-                          });
-                        }}
-                      />
+                    <div className={`${isUnitPlusCashProduct(p) || isKegProduct(p) ? 'min-w-[92px]' : 'w-14 sm:w-16'} shrink-0 flex justify-center`}>
+                      {isKegProduct(p) ? (
+                        (() => {
+                          const ks = resolveInventoryKeg(inventoryMap.get(p.id), p);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(p)}
+                              className={`min-w-[86px] px-2.5 min-h-[42px] py-1.5 rounded-xl bg-[#0B0F17] border text-xs font-mono font-black tabular-nums cursor-pointer whitespace-nowrap ${
+                                ks.status === 'EMPTY'
+                                  ? 'text-rose-400 border-rose-900/60 bg-rose-950/20'
+                                  : ks.status === 'LOW'
+                                  ? 'text-amber-400 border-amber-900/60 bg-amber-950/20'
+                                  : 'text-emerald-400 border-slate-800'
+                              }`}
+                            >
+                              {formatKegBadge(ks)}
+                            </button>
+                          );
+                        })()
+                      ) : (
+                        <CountButton
+                          product={p}
+                          stockOnHand={stockOnHand}
+                          isLow={isLow}
+                          isOut={isOut}
+                          onLongPress={() => {
+                            setAdjustingStockProduct({
+                              product: p,
+                              currentStock: stockOnHand,
+                            });
+                          }}
+                        />
+                      )}
                     </div>
 
                     {/* 3 Vertical Dot Menu Icon */}
@@ -1007,38 +1075,86 @@ export const CatalogManager: React.FC = () => {
           )}
 
           {measurementMode === 'KEG' && (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Full Tank Weight (kg)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={fullWeightKg}
-                  onChange={(e) => setFullWeightKg(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
-                />
+            <div className="space-y-3 p-3 rounded-2xl bg-[#0E1420] border border-emerald-500/30">
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                    Full (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="1"
+                    value={fullWeightKg}
+                    onChange={(e) => {
+                      setFullWeightKg(e.target.value);
+                      if (!initialTankGrossKg || initialTankGrossKg === fullWeightKg) {
+                        setInitialTankGrossKg(e.target.value);
+                      }
+                    }}
+                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                    Empty (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={emptyWeightKg}
+                    onChange={(e) => setEmptyWeightKg(e.target.value)}
+                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-amber-300 uppercase tracking-wider mb-1">
+                    Low Alert (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={lowStockWeightKg}
+                    onChange={(e) => setLowStockWeightKg(e.target.value)}
+                    className="w-full min-h-[42px] bg-[#121824] border border-amber-500/40 rounded-xl px-2.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Empty (kg)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={emptyWeightKg}
-                  onChange={(e) => setEmptyWeightKg(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                    Start Open (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={initialTankGrossKg}
+                    onChange={(e) => setInitialTankGrossKg(e.target.value)}
+                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                    Pending Tanks
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={initialPendingTanks}
+                    onChange={(e) => setInitialPendingTanks(e.target.value)}
+                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
               </div>
             </div>
           )}
 
           {/* Initial Stock & Reorder Alert Level */}
-          {measurementMode === 'MAKALI' || measurementMode === 'MURATINA' ? (
+          {measurementMode === 'KEG' ? null : measurementMode === 'MAKALI' || measurementMode === 'MURATINA' ? (
             <div className="space-y-3 p-3 rounded-2xl bg-[#0E1420] border border-emerald-500/30">
               <div className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">
                 {measurementMode === 'MURATINA'
@@ -1398,6 +1514,49 @@ export const CatalogManager: React.FC = () => {
                   onChange={(e) => setEditVolumeTotal(e.target.value)}
                   className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
                 />
+              </div>
+            )}
+            {editMeasurementMode === 'KEG' && (
+              <div className="sm:col-span-2 grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                    Full (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="1"
+                    value={editFullWeightKg}
+                    onChange={(e) => setEditFullWeightKg(e.target.value)}
+                    className="w-full min-h-[42px] bg-[#0E1420] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                    Empty (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={editEmptyWeightKg}
+                    onChange={(e) => setEditEmptyWeightKg(e.target.value)}
+                    className="w-full min-h-[42px] bg-[#0E1420] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-amber-300 uppercase tracking-wider mb-1">
+                    Low Alert (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={editLowStockWeightKg}
+                    onChange={(e) => setEditLowStockWeightKg(e.target.value)}
+                    className="w-full min-h-[42px] bg-[#0E1420] border border-amber-500/40 rounded-xl px-2.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
               </div>
             )}
           </div>

@@ -13,6 +13,11 @@ import {
   formatMakaliWithCash,
 } from '../../utils/makali';
 import {
+  isKegProduct,
+  resolveCurrentKeg,
+  formatKegBadge,
+} from '../../utils/keg';
+import {
   X,
   Search,
   Plus,
@@ -117,6 +122,18 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
     }
 
     try {
+      if (isKegProduct(selectedProduct) && isAdding) {
+        const res = store.addKegPendingTank({
+          productId: selectedProduct.id,
+          count: Math.max(1, Math.floor(qty)),
+          shiftId,
+          actorName: workerName,
+          note: reason.trim() || undefined,
+        });
+        onDone(`${selectedProduct.name}: Pending ${res.pendingTanks}`);
+        onClose();
+        return;
+      }
       store.recordStockAdjustment({
         shiftId,
         productId: selectedProduct.id,
@@ -330,7 +347,9 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                             <div className="min-w-0">
                               <div className="text-sm font-semibold text-content truncate">{p.name}</div>
                               <div className="text-[11px] text-muted font-mono tabular-nums">
-                                {isUnitPlusCashProduct(p) && ssiMap.get(p.id)
+                                {isKegProduct(p) && ssiMap.get(p.id)
+                                  ? formatKegBadge(resolveCurrentKeg(ssiMap.get(p.id)!, p))
+                                  : isUnitPlusCashProduct(p) && ssiMap.get(p.id)
                                   ? (() => {
                                       const m = resolveAvailableMakali(ssiMap.get(p.id)!, p);
                                       return `On counter: ${formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(p), p)}`;
@@ -359,7 +378,9 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                       <div className="text-xs text-muted font-mono tabular-nums">
                         Stock:{' '}
                         <span className="text-content font-bold">
-                          {isUnitPlusCashProduct(selectedProduct) && ssiMap.get(selectedProduct.id)
+                          {isKegProduct(selectedProduct) && ssiMap.get(selectedProduct.id)
+                            ? formatKegBadge(resolveCurrentKeg(ssiMap.get(selectedProduct.id)!, selectedProduct))
+                            : isUnitPlusCashProduct(selectedProduct) && ssiMap.get(selectedProduct.id)
                             ? (() => {
                                 const m = resolveAvailableMakali(ssiMap.get(selectedProduct.id)!, selectedProduct);
                                 return formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(selectedProduct), selectedProduct);
