@@ -460,7 +460,6 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Sunset Lounge"
                   value={barName}
                   onChange={(e) => setBarName(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
@@ -474,7 +473,6 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. John"
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
                     className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
@@ -486,7 +484,6 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                   </label>
                   <input
                     type="tel"
-                    placeholder="07..."
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
@@ -502,7 +499,6 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. john"
                     value={ownerUsername}
                     onChange={(e) =>
                       setOwnerUsername(
@@ -520,7 +516,6 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                     type="password"
                     required
                     minLength={4}
-                    placeholder="4+ chars"
                     value={ownerPassword}
                     onChange={(e) => setOwnerPassword(e.target.value)}
                     className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
@@ -574,7 +569,7 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                     type="text"
                     value={pickerSearch}
                     onChange={(e) => setPickerSearch(e.target.value)}
-                    placeholder="Search drinks..."
+                    aria-label="Search drinks"
                     className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -627,10 +622,13 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                         </div>
                         <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums text-xs">
                           <span className="text-slate-400">
-                            Buy {item.buyingPrice.toLocaleString()}
+                            BP {item.buyingPrice.toLocaleString()}
                           </span>
-                          <span className="text-emerald-400 font-bold">
-                            Sell {item.sellingPrice.toLocaleString()}
+                          <span className="text-slate-200 font-bold">
+                            SP {item.sellingPrice.toLocaleString()}
+                          </span>
+                          <span className={`font-bold ${(item.sellingPrice - item.buyingPrice) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            P {(Math.round((item.sellingPrice - item.buyingPrice) * 100) / 100).toLocaleString()}
                           </span>
                         </div>
                       </button>
@@ -695,7 +693,7 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                       type="text"
                       value={existingSearch}
                       onChange={(e) => setExistingSearch(e.target.value)}
-                      placeholder="Search drinks..."
+                      aria-label="Search drinks"
                       className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -769,10 +767,13 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                         ) : (
                           <>
                             <span className="text-slate-400">
-                              Buy {item.buyingPrice.toLocaleString()}
+                              BP {item.buyingPrice.toLocaleString()}
                             </span>
-                            <span className="text-emerald-400 font-bold">
-                              Sell {item.sellingPrice.toLocaleString()}
+                            <span className="text-slate-200 font-bold">
+                              SP {item.sellingPrice.toLocaleString()}
+                            </span>
+                            <span className={`font-bold ${(item.sellingPrice - item.buyingPrice) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                              P {(Math.round((item.sellingPrice - item.buyingPrice) * 100) / 100).toLocaleString()}
                             </span>
                           </>
                         )}
@@ -813,7 +814,7 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                   type="text"
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
-                  placeholder="Search general drinks..."
+                  aria-label="Search drinks"
                   className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-[#121824] border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -858,23 +859,21 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Tusker Lager"
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
                       className="w-full min-h-[44px] px-3 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 sm:col-span-4">
+                  <div className="grid grid-cols-3 gap-3 sm:col-span-5">
                     <div>
                       <label className="block text-xs font-bold text-slate-300 mb-1">
-                        Buying Price
+                        BP
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="any"
-                        placeholder="0"
                         value={formBuy}
                         onChange={(e) => setFormBuy(e.target.value)}
                         className="w-full min-h-[44px] px-3 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
@@ -882,22 +881,29 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-300 mb-1">
-                        Selling Price <span className="text-red-400">*</span>
+                        SP <span className="text-red-400">*</span>
                       </label>
                       <input
                         type="number"
                         required
                         min="1"
                         step="any"
-                        placeholder="250"
                         value={formSell}
                         onChange={(e) => setFormSell(e.target.value)}
                         className="w-full min-h-[44px] px-3 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
                       />
                     </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        Profit
+                      </label>
+                      <div className={`w-full min-h-[44px] px-3 rounded-xl bg-[#0A0D14]/60 border border-slate-800 flex items-center text-base sm:text-sm font-mono font-bold tabular-nums ${((Number(formSell) || 0) - (Number(formBuy) || 0)) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {(Math.round(((Number(formSell) || 0) - (Number(formBuy) || 0)) * 100) / 100).toLocaleString()}
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 sm:col-span-4">
+                  <div className="grid grid-cols-2 gap-3 sm:col-span-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-300 mb-1">
                         Category
@@ -963,10 +969,11 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
             {/* General Products Table / List */}
             <div className="bg-[#121824] border border-slate-800 rounded-2xl overflow-hidden">
               <div className="hidden sm:grid grid-cols-12 px-4 py-2.5 border-b border-slate-800 text-xs font-bold uppercase tracking-wider text-slate-400">
-                <div className="col-span-5">Product Name</div>
-                <div className="col-span-2 text-right">Buying</div>
-                <div className="col-span-2 text-right">Selling</div>
-                <div className="col-span-3 text-right">Actions</div>
+                <div className="col-span-4">Name</div>
+                <div className="col-span-2 text-right">BP</div>
+                <div className="col-span-2 text-right">SP</div>
+                <div className="col-span-2 text-right">Profit</div>
+                <div className="col-span-2 text-right">Actions</div>
               </div>
 
               {isLoading ? (
@@ -998,16 +1005,19 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                       key={item.id}
                       className="grid grid-cols-12 items-center px-3.5 sm:px-4 py-2.5 min-h-[52px] hover:bg-slate-800/30 gap-2"
                     >
-                      <div className="col-span-6 sm:col-span-5 min-w-0">
+                      <div className="col-span-8 sm:col-span-4 min-w-0">
                         <div className="font-bold text-sm text-white truncate">
                           {item.name}
                         </div>
                         <div className="sm:hidden flex items-center gap-3 text-xs font-mono tabular-nums mt-0.5">
                           <span className="text-slate-400">
-                            Buy {item.buyingPrice.toLocaleString()}
+                            BP {item.buyingPrice.toLocaleString()}
                           </span>
-                          <span className="text-emerald-400 font-bold">
-                            Sell {item.sellingPrice.toLocaleString()}
+                          <span className="text-slate-200 font-bold">
+                            SP {item.sellingPrice.toLocaleString()}
+                          </span>
+                          <span className={`font-bold ${(item.sellingPrice - item.buyingPrice) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            P {(Math.round((item.sellingPrice - item.buyingPrice) * 100) / 100).toLocaleString()}
                           </span>
                         </div>
                       </div>
@@ -1015,11 +1025,14 @@ export const DeveloperSetupConsole: React.FC<DeveloperSetupConsoleProps> = ({
                       <div className="hidden sm:block sm:col-span-2 text-right font-mono tabular-nums text-sm text-slate-300">
                         {item.buyingPrice.toLocaleString()}
                       </div>
-                      <div className="hidden sm:block sm:col-span-2 text-right font-mono tabular-nums text-sm font-bold text-emerald-400">
+                      <div className="hidden sm:block sm:col-span-2 text-right font-mono tabular-nums text-sm font-bold text-slate-100">
                         {item.sellingPrice.toLocaleString()}
                       </div>
+                      <div className={`hidden sm:block sm:col-span-2 text-right font-mono tabular-nums text-sm font-bold ${(item.sellingPrice - item.buyingPrice) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {(Math.round((item.sellingPrice - item.buyingPrice) * 100) / 100).toLocaleString()}
+                      </div>
 
-                      <div className="col-span-6 sm:col-span-3 flex items-center justify-end gap-1">
+                      <div className="col-span-4 sm:col-span-2 flex items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => startEditDrink(item)}

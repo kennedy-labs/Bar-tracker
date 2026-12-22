@@ -152,9 +152,6 @@ export const ShiftClosingModal: React.FC<ShiftClosingModalProps> = ({
  {/* STEP 1: COUNT REMAINING BOTTLES */}
  {step === 1 && (
  <div className="space-y-4">
- <p className="text-xs text-slate-400">
- Count what is left on the shelves right now. The system will automatically calculate how many drinks were sold.
- </p>
 
  <div className="space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
  {sortedItems.map((item) => {
@@ -217,7 +214,7 @@ export const ShiftClosingModal: React.FC<ShiftClosingModalProps> = ({
  type="button"
  onClick={() => adjustCount(item.productId, -0.5)}
  className="px-1.5 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 text-slate-300 flex items-center justify-center font-mono text-xs cursor-pointer"
- title="Decrease by half bottle (-0.5)"
+ title="-0.5"
  >
  -½
  </button>
@@ -239,8 +236,6 @@ export const ShiftClosingModal: React.FC<ShiftClosingModalProps> = ({
  setClosingPhysicalCounts((prev) => ({ ...prev, [item.productId]: Math.round(val * 100) / 100 }));
  }}
  className="w-16 h-9 text-center font-mono font-bold text-sm rounded-xl focus:outline-none bg-slate-900 border border-slate-700 text-white focus:border-emerald-500"
- placeholder="0"
- title="Type count"
  />
  <button
  type="button"
@@ -254,7 +249,7 @@ export const ShiftClosingModal: React.FC<ShiftClosingModalProps> = ({
  type="button"
  onClick={() => adjustCount(item.productId, 0.5)}
  className="px-1.5 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 text-emerald-400 flex items-center justify-center font-mono text-xs cursor-pointer"
- title="Increase by half bottle (+0.5)"
+ title="+0.5"
  >
  +½
  </button>
@@ -289,9 +284,6 @@ export const ShiftClosingModal: React.FC<ShiftClosingModalProps> = ({
  {/* STEP 2: COUNT MONEY */}
  {step === 2 && (
  <div className="space-y-4">
- <p className="text-xs text-slate-400">
- Check the expected money below, then enter your physical drawer cash and ending M-Pesa balance.
- </p>
 
  {/* EXPECTED MONEY SUMMARY CARD (BEFORE INPUTS) */}
  <div className="bg-gradient-to-br from-emerald-950/50 via-[#151D2C] to-[#0E1420] border-2 border-emerald-500/40 rounded-2xl p-4 shadow-xl space-y-3">
@@ -436,34 +428,25 @@ export const ShiftClosingModal: React.FC<ShiftClosingModalProps> = ({
  <form onSubmit={handleFinalSubmit} className="space-y-4">
  {/* Verdict Card */}
  {Math.abs(variance) <= 10 ? (
- <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500 text-emerald-200 space-y-1">
+ <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500 text-emerald-200">
  <div className="flex items-center gap-2 font-black text-sm text-emerald-400">
  <CheckCircle2 className="w-5 h-5 shrink-0" />
- <span>Everything Matches! Shift Balanced.</span>
+ <span>Balanced</span>
  </div>
- <p className="text-xs text-emerald-300/90">
- Your money collected matches the bottles sold. Ready to hand over to the owner.
- </p>
  </div>
  ) : variance < -10 ? (
- <div className="p-4 rounded-2xl bg-red-950/50 border border-red-500 text-red-200 space-y-1">
+ <div className="p-4 rounded-2xl bg-red-950/50 border border-red-500 text-red-200">
  <div className="flex items-center gap-2 font-black text-sm text-red-400">
  <AlertCircle className="w-5 h-5 shrink-0" />
- <span>Short by KES {Math.abs(variance).toLocaleString()}</span>
+ <span>Short: KES {Math.abs(variance).toLocaleString()}</span>
  </div>
- <p className="text-xs text-red-300/90">
- Money counted is less than the drinks sold. Check if someone forgot an M-Pesa payment or cash in the drawer.
- </p>
  </div>
  ) : (
- <div className="p-4 rounded-2xl bg-blue-950/40 border border-blue-500 text-blue-200 space-y-1">
+ <div className="p-4 rounded-2xl bg-blue-950/40 border border-blue-500 text-blue-200">
  <div className="flex items-center gap-2 font-black text-sm text-blue-400">
  <CheckCircle2 className="w-5 h-5 shrink-0" />
- <span>KES {variance.toLocaleString()} Extra Cash Recorded</span>
+ <span>Extra: KES {variance.toLocaleString()}</span>
  </div>
- <p className="text-xs text-blue-300/90">
- You have extra cash beyond what was recorded from drinks.
- </p>
  </div>
  )}
 
@@ -494,7 +477,7 @@ export const ShiftClosingModal: React.FC<ShiftClosingModalProps> = ({
  {/* Optional closing notes */}
  <div>
  <label className="block text-xs font-semibold text-slate-300 mb-1">
- Handover Remarks (Optional)
+ Note
  </label>
  <input
  type="text"

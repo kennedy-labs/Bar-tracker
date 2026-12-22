@@ -288,13 +288,6 @@ export const ItemRestockModal: React.FC<ItemRestockModalProps> = ({
  </div>
  )}
 
- {/* Audit Notice with Undo guarantee */}
- <div className="p-3 rounded-2xl bg-[#0E1420] border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
- <RotateCcw className="w-4 h-4 text-cyan-400 mt-0.5 shrink-0" />
- <span>
- Recorded in your shift audit trail. You can <strong>Undo</strong> this action at any time from your counter screen before the owner locks it.
- </span>
- </div>
 
  {/* Submit Button */}
  <button

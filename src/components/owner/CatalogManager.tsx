@@ -4,6 +4,15 @@ import { store } from '../../services/store';
 import { StockAdjustmentModal } from '../common/StockAdjustmentModal';
 import { useBackHandler } from '../../services/navigationHistory';
 import {
+  isUnitPlusCashProduct,
+  getMakaliUnitPrice,
+  getContainerVolumeLabel,
+  normalizeMakali,
+  resolveInventoryMakali,
+  formatMakali,
+  formatMakaliWithCash,
+} from '../../utils/makali';
+import {
   Wine,
   Plus,
   Search,
@@ -94,16 +103,26 @@ const CountButton: React.FC<CountButtonProps> = ({
         onLongPress();
       }}
       onDoubleClick={onLongPress}
-      className={`min-w-[58px] sm:w-16 min-h-[42px] py-1.5 rounded-xl bg-[#0B0F17] border hover:border-emerald-500/50 active:scale-95 transition-all text-xs font-mono font-bold select-none cursor-pointer flex items-center justify-center gap-1.5 ${
+      className={`${isUnitPlusCashProduct(product) ? 'min-w-[86px] px-2.5' : 'min-w-[58px] sm:w-16'} min-h-[42px] py-1.5 rounded-xl bg-[#0B0F17] border hover:border-emerald-500/50 active:scale-95 transition-all text-xs font-mono font-bold select-none cursor-pointer flex items-center justify-center gap-1.5 ${
         isOut
           ? 'text-rose-400 border-rose-900/60 bg-rose-950/20'
           : isLow
           ? 'text-amber-400 border-amber-900/60 bg-amber-950/20'
           : 'text-emerald-400 border-slate-800'
       }`}
-      title="Count (Hold to edit stock)"
+      title="Edit stock"
     >
-      <span className="text-sm font-black tabular-nums">{stockOnHand}</span>
+      <span className={`${isUnitPlusCashProduct(product) ? 'text-xs whitespace-nowrap' : 'text-sm'} font-black tabular-nums`}>
+        {isUnitPlusCashProduct(product)
+          ? (() => {
+              const m = resolveInventoryMakali(
+                { quantityOnHand: stockOnHand },
+                product
+              );
+              return formatMakali(m.units, m.remainderKes, getMakaliUnitPrice(product), product);
+            })()
+          : stockOnHand}
+      </span>
     </button>
   );
 };
@@ -211,6 +230,8 @@ export const CatalogManager: React.FC = () => {
   const [sellingPrice, setSellingPrice] = useState('');
   const [reorderLevel, setReorderLevel] = useState('5');
   const [initialStock, setInitialStock] = useState('');
+  const [initialMakaliUnits, setInitialMakaliUnits] = useState('');
+  const [initialMakaliRemKes, setInitialMakaliRemKes] = useState('');
   const [volumeMl, setVolumeMl] = useState('');
   const [measurementMode, setMeasurementMode] = useState<import('../../types').MeasurementMode>('STANDARD');
   const [pricePerUnit, setPricePerUnit] = useState('');
@@ -227,6 +248,9 @@ export const CatalogManager: React.FC = () => {
   const [editSellingPrice, setEditSellingPrice] = useState('');
   const [editReorderLevel, setEditReorderLevel] = useState('5');
   const [editVolumeMl, setEditVolumeMl] = useState('');
+  const [editMeasurementMode, setEditMeasurementMode] = useState<import('../../types').MeasurementMode>('STANDARD');
+  const [editPricePerUnit, setEditPricePerUnit] = useState('');
+  const [editVolumeTotal, setEditVolumeTotal] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
 
   // Phone back-button integration: close any open product modal on phone back
@@ -241,7 +265,7 @@ export const CatalogManager: React.FC = () => {
   const [inlineSell, setInlineSell] = useState('');
 
   const allProducts = useMemo(() => store.getProducts(true), [tick]);
-  const inventory = useMemo(() => store.getInventory(), [tick]);
+  const inventory = useMemo(() => store.getCanonicalInventory(), [tick]);
 
   const inventoryMap = useMemo(() => {
     const map = new Map<string, InventoryItem>();
@@ -262,7 +286,10 @@ export const CatalogManager: React.FC = () => {
         p.category.toLowerCase().includes(cleanSearch);
 
       const matchesCat =
-        selectedCategory === 'ALL' || p.category === selectedCategory;
+        selectedCategory === 'ALL' ||
+        (selectedCategory === 'MEASURED'
+          ? Boolean(p.measurementMode && p.measurementMode !== 'STANDARD')
+          : p.category === selectedCategory);
 
       const inv = inventoryMap.get(p.id);
       const stockOnHand = inv ? inv.quantityOnHand : 0;
@@ -280,6 +307,7 @@ export const CatalogManager: React.FC = () => {
  // Categories list
  const categories: { key: string; label: string }[] = [
  { key: 'ALL', label: 'All Drinks' },
+ { key: 'MEASURED', label: 'Measured' },
  { key: 'BEER', label: 'Beers' },
  { key: 'CIDER', label: 'Ciders' },
  { key: 'SPIRIT', label: 'Spirits & Whiskeys' },
@@ -303,16 +331,18 @@ export const CatalogManager: React.FC = () => {
  ];
 
  // Open Add Modal
- const handleOpenAdd = () => {
+ const handleOpenAdd = (initialMode: import('../../types').MeasurementMode = 'STANDARD') => {
    setName('');
    setCategory('BEER');
-   setUnit('BOTTLE');
+   setUnit(initialMode === 'KEG' ? 'KEG' : 'BOTTLE');
    setBuyingPrice('');
    setSellingPrice('');
    setReorderLevel('5');
    setInitialStock('');
+   setInitialMakaliUnits('');
+   setInitialMakaliRemKes('');
    setVolumeMl('');
-   setMeasurementMode('STANDARD');
+   setMeasurementMode(initialMode);
    setPricePerUnit('');
    setVolumeTotal('');
    setFullWeightKg('');
@@ -332,6 +362,11 @@ export const CatalogManager: React.FC = () => {
    setEditSellingPrice(p.sellingPrice !== undefined ? String(p.sellingPrice) : '0');
    setEditReorderLevel(String(p.reorderLevel || 5));
    setEditVolumeMl(p.volumeMl ? String(p.volumeMl) : '');
+   setEditMeasurementMode(p.measurementMode || 'STANDARD');
+   setEditPricePerUnit(p.pricePerUnit !== undefined ? String(p.pricePerUnit) : '');
+   setEditVolumeTotal(
+     p.volumeTotal !== undefined && p.volumeTotal !== null ? String(p.volumeTotal) : ''
+   );
    setEditError(null);
  };
 
@@ -361,6 +396,15 @@ export const CatalogManager: React.FC = () => {
      return;
    }
 
+   const isMeasuredCash = measurementMode === 'MAKALI' || measurementMode === 'MURATINA';
+   const unitCashPrice = pricePerUnit.trim() !== '' ? parseFloat(pricePerUnit) : sell;
+   const mUnits = Math.max(0, Math.floor(parseFloat(initialMakaliUnits) || 0));
+   const mRem = Math.max(0, Math.round(parseFloat(initialMakaliRemKes) || 0));
+   const parsedVolumeTotal =
+     volumeTotal.trim() !== '' && Number.isFinite(parseFloat(volumeTotal)) && parseFloat(volumeTotal) >= 0
+       ? parseFloat(volumeTotal)
+       : undefined;
+
    store.addProduct({
      name: name.trim(),
      category,
@@ -369,10 +413,12 @@ export const CatalogManager: React.FC = () => {
      buyingPrice: buy,
      reorderLevel: reorder,
      volumeMl: vol,
-     initialStock: stock,
+     initialStock: isMeasuredCash ? undefined : stock,
+     initialUnits: isMeasuredCash ? mUnits : undefined,
+     initialValueRemainder: isMeasuredCash ? mRem : undefined,
      measurementMode,
-     pricePerUnit: pricePerUnit.trim() !== '' ? parseFloat(pricePerUnit) : undefined,
-     volumeTotal: volumeTotal.trim() !== '' ? parseFloat(volumeTotal) : undefined,
+     pricePerUnit: isMeasuredCash ? unitCashPrice : (pricePerUnit.trim() !== '' ? parseFloat(pricePerUnit) : undefined),
+     volumeTotal: parsedVolumeTotal,
      fullWeightKg: fullWeightKg.trim() !== '' ? parseFloat(fullWeightKg) : undefined,
      emptyWeightKg: emptyWeightKg.trim() !== '' ? parseFloat(emptyWeightKg) : undefined,
    });
@@ -418,6 +464,17 @@ export const CatalogManager: React.FC = () => {
      buyingPrice: buy,
      reorderLevel: reorder,
      volumeMl: vol,
+     measurementMode: editMeasurementMode,
+     pricePerUnit:
+       editMeasurementMode === 'MAKALI' || editMeasurementMode === 'MURATINA'
+         ? (editPricePerUnit.trim() !== '' ? parseFloat(editPricePerUnit) : sell)
+         : editingProduct.pricePerUnit,
+     volumeTotal:
+       editMeasurementMode === 'MURATINA'
+         ? (editVolumeTotal.trim() !== '' && Number.isFinite(parseFloat(editVolumeTotal)) && parseFloat(editVolumeTotal) >= 0
+             ? parseFloat(editVolumeTotal)
+             : undefined)
+         : editingProduct.volumeTotal,
    });
 
    setSavedStockNotice(`Updated ${editName.trim()} settings (Price: KES ${sell.toLocaleString()})`);
@@ -466,7 +523,16 @@ export const CatalogManager: React.FC = () => {
 
           <div className="flex items-center flex-wrap gap-2">
             <button
-              onClick={handleOpenAdd}
+              type="button"
+              onClick={() => handleOpenAdd('MAKALI')}
+              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-[#0E1420] hover:bg-slate-800 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Measured</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenAdd('STANDARD')}
               className="min-h-[42px] py-2 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg transition-all cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
@@ -484,7 +550,7 @@ export const CatalogManager: React.FC = () => {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
-                placeholder="Search drink by name or category..."
+                aria-label="Search drinks"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full min-h-[42px] bg-[#0E1420] border border-slate-800 rounded-2xl pl-9 pr-9 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-emerald-500"
@@ -526,8 +592,7 @@ export const CatalogManager: React.FC = () => {
       {/* 3. UNIFIED DRINKS & STOCK AUDIT ITEM LIST */}
       {filteredProducts.length === 0 ? (
         <div className="p-8 text-center rounded-3xl bg-[#121824] border border-[#1E293B]">
-          <h3 className="text-sm font-bold text-white">No drinks found.</h3>
-          <p className="text-xs text-slate-400 mt-2">Add your drinks to get started.</p>
+          <h3 className="text-sm font-bold text-white">No drinks</h3>
         </div>
       ) : (
         <>
@@ -564,6 +629,15 @@ export const CatalogManager: React.FC = () => {
                             (Archived)
                           </span>
                         )}
+                        {p.measurementMode && p.measurementMode !== 'STANDARD' && (
+                          <span className="text-[10px] text-emerald-400 font-mono font-semibold shrink-0">
+                            · {p.measurementMode === 'MURATINA'
+                              ? `Muratina${getContainerVolumeLabel(p) ? ` (${getContainerVolumeLabel(p)})` : ''}`
+                              : p.measurementMode === 'MAKALI'
+                              ? 'Makali'
+                              : 'Keg'}
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-0.5 font-mono text-[11px] tabular-nums">
                         <span className="text-muted">
@@ -592,7 +666,7 @@ export const CatalogManager: React.FC = () => {
                     </div>
 
                     {/* b) Count (Read-only; Owner long-presses to edit) */}
-                    <div className="w-14 sm:w-16 shrink-0 flex justify-center">
+                    <div className={`${isUnitPlusCashProduct(p) ? 'min-w-[92px]' : 'w-14 sm:w-16'} shrink-0 flex justify-center`}>
                       <CountButton
                         product={p}
                         stockOnHand={stockOnHand}
@@ -742,8 +816,7 @@ export const CatalogManager: React.FC = () => {
               <Plus className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white tracking-tight">Add New Drink to Catalog</h3>
-              <p className="text-[11px] text-slate-400">Register a new beverage or merchandise line item</p>
+              <h3 className="text-base font-bold text-white tracking-tight">Add Drink</h3>
             </div>
           </div>
           <button
@@ -772,7 +845,6 @@ export const CatalogManager: React.FC = () => {
               type="text"
               required
               autoFocus
-              placeholder="e.g. Tusker Lager 500ml"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
@@ -827,7 +899,6 @@ export const CatalogManager: React.FC = () => {
                 type="number"
                 step="any"
                 min="0"
-                placeholder="Optional (e.g. 170)"
                 value={buyingPrice}
                 onChange={(e) => setBuyingPrice(e.target.value)}
                 className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-200 focus:outline-none focus:border-emerald-400"
@@ -843,7 +914,6 @@ export const CatalogManager: React.FC = () => {
                 step="any"
                 min="0"
                 required
-                placeholder="e.g. 250"
                 value={sellingPrice}
                 onChange={(e) => setSellingPrice(e.target.value)}
                 className="w-full bg-[#0E1420] border border-emerald-500/80 rounded-xl px-3 py-2 text-sm font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400"
@@ -859,19 +929,34 @@ export const CatalogManager: React.FC = () => {
 
           {/* Measurement Mode & Measured Product Properties */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-              Measurement Behavior / Engine Type
+            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+              Measurement Type
             </label>
-            <select
-              value={measurementMode}
-              onChange={(e) => setMeasurementMode(e.target.value as any)}
-              className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-            >
-              <option value="STANDARD">Standard Counted (Bottles / Units)</option>
-              <option value="MAKALI">Makali (Packed units with cash value remainder)</option>
-              <option value="MURATINA">Muratina (Volume-based litres or cash value)</option>
-              <option value="KEG">Keg (Scale weight gross kg minus tare empty)</option>
-            </select>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {([
+                { key: 'STANDARD', label: 'Standard', sub: 'Bottles / Units' },
+                { key: 'MAKALI', label: 'Makali', sub: 'Units + sh' },
+                { key: 'MURATINA', label: 'Muratina', sub: 'Container + sh' },
+                { key: 'KEG', label: 'Keg', sub: 'Scale (kg)' },
+              ] as const).map((opt) => {
+                const active = measurementMode === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setMeasurementMode(opt.key)}
+                    className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      active
+                        ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                        : 'bg-[#0E1420] border-slate-700 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    <div className="text-xs font-bold leading-tight">{opt.label}</div>
+                    <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{opt.sub}</div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {measurementMode === 'MAKALI' && (
@@ -883,7 +968,6 @@ export const CatalogManager: React.FC = () => {
                 type="number"
                 step="any"
                 min="0"
-                placeholder="e.g. 450"
                 value={pricePerUnit}
                 onChange={(e) => setPricePerUnit(e.target.value)}
                 className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
@@ -895,30 +979,28 @@ export const CatalogManager: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Total Volume per Unit (Litres)
+                  Container Volume (L)
                 </label>
                 <input
                   type="number"
                   step="any"
                   min="0"
-                  placeholder="e.g. 10"
                   value={volumeTotal}
                   onChange={(e) => setVolumeTotal(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Price per Total Volume (KES)
+                  Price / Container (KES)
                 </label>
                 <input
                   type="number"
                   step="any"
                   min="0"
-                  placeholder="e.g. 1200"
                   value={pricePerUnit}
                   onChange={(e) => setPricePerUnit(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -934,7 +1016,6 @@ export const CatalogManager: React.FC = () => {
                   type="number"
                   step="any"
                   min="0"
-                  placeholder="e.g. 60"
                   value={fullWeightKg}
                   onChange={(e) => setFullWeightKg(e.target.value)}
                   className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
@@ -942,13 +1023,12 @@ export const CatalogManager: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Empty Tank Tare (kg)
+                  Empty (kg)
                 </label>
                 <input
                   type="number"
                   step="any"
                   min="0"
-                  placeholder="e.g. 12"
                   value={emptyWeightKg}
                   onChange={(e) => setEmptyWeightKg(e.target.value)}
                   className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
@@ -958,36 +1038,121 @@ export const CatalogManager: React.FC = () => {
           )}
 
           {/* Initial Stock & Reorder Alert Level */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                Starting Stock Count
-              </label>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                placeholder="0"
-                value={initialStock}
-                onChange={(e) => setInitialStock(e.target.value)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
-              />
+          {measurementMode === 'MAKALI' || measurementMode === 'MURATINA' ? (
+            <div className="space-y-3 p-3 rounded-2xl bg-[#0E1420] border border-emerald-500/30">
+              <div className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">
+                {measurementMode === 'MURATINA'
+                  ? 'Starting Stock (Full Containers + Extra Cash)'
+                  : 'Starting Stock (Whole Units + Extra Cash)'}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                    {measurementMode === 'MURATINA'
+                      ? (() => {
+                          const vLabel = getContainerVolumeLabel({
+                            measurementMode: 'MURATINA',
+                            volumeTotal:
+                              volumeTotal.trim() !== '' && Number.isFinite(parseFloat(volumeTotal))
+                                ? parseFloat(volumeTotal)
+                                : undefined,
+                          });
+                          return vLabel ? `Full Containers (${vLabel})` : 'Full Containers';
+                        })()
+                      : 'Full Units'}
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    inputMode="numeric"
+                    min="0"
+                    value={initialMakaliUnits}
+                    onChange={(e) => setInitialMakaliUnits(e.target.value)}
+                    className="w-full min-h-[44px] bg-[#121824] border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                    Extra (sh)
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    inputMode="numeric"
+                    min="0"
+                    value={initialMakaliRemKes}
+                    onChange={(e) => setInitialMakaliRemKes(e.target.value)}
+                    className="w-full min-h-[44px] bg-[#121824] border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+              {(() => {
+                const unitPrice = parseFloat(pricePerUnit) || parseFloat(sellingPrice) || 0;
+                const m = normalizeMakali(
+                  parseFloat(initialMakaliUnits) || 0,
+                  parseFloat(initialMakaliRemKes) || 0,
+                  unitPrice
+                );
+                const previewProd = {
+                  measurementMode,
+                  volumeTotal:
+                    volumeTotal.trim() !== '' && Number.isFinite(parseFloat(volumeTotal)) && parseFloat(volumeTotal) >= 0
+                      ? parseFloat(volumeTotal)
+                      : undefined,
+                };
+                return unitPrice > 0 ? (
+                  <div className="text-xs font-mono text-emerald-400 tabular-nums">
+                    Total Starting Value: {formatMakaliWithCash(m.units, m.remainderKes, unitPrice, previewProd)}
+                  </div>
+                ) : null;
+              })()}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  {measurementMode === 'MURATINA'
+                    ? 'Low Stock Alert Level (Containers)'
+                    : 'Low Stock Alert Level (Full Units)'}
+                </label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  value={reorderLevel}
+                  onChange={(e) => setReorderLevel(e.target.value)}
+                  className="w-full bg-[#121824] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                />
+              </div>
             </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  Starting Stock Count
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={initialStock}
+                  onChange={(e) => setInitialStock(e.target.value)}
+                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                />
+              </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                Low Stock Alert Level
-              </label>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                value={reorderLevel}
-                onChange={(e) => setReorderLevel(e.target.value)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
-              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  Low Stock Alert Level
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={reorderLevel}
+                  onChange={(e) => setReorderLevel(e.target.value)}
+                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Buttons */}
           <div className="flex items-center gap-2 pt-2">
@@ -1023,8 +1188,7 @@ export const CatalogManager: React.FC = () => {
               <Edit2 className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white tracking-tight">Edit Drink Details</h3>
-              <p className="text-[11px] text-slate-400">Softly adjust prices, category, or specifications</p>
+              <h3 className="text-base font-bold text-white tracking-tight">Edit Drink</h3>
             </div>
           </div>
           <button
@@ -1041,8 +1205,18 @@ export const CatalogManager: React.FC = () => {
           <div className="min-w-0">
             <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Current Shelf Stock</div>
             <div className="text-sm font-bold text-white mt-0.5 font-mono">
-              {inventoryMap.get(editingProduct.id)?.quantityOnHand ?? 0}{' '}
-              <span className="text-xs text-slate-400 font-sans font-normal">{editingProduct.unit.toLowerCase()}</span>
+              {isUnitPlusCashProduct(editingProduct)
+                ? (() => {
+                    const inv = inventoryMap.get(editingProduct.id);
+                    const m = resolveInventoryMakali(inv, editingProduct);
+                    return formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(editingProduct), editingProduct);
+                  })()
+                : (
+                  <>
+                    {inventoryMap.get(editingProduct.id)?.quantityOnHand ?? 0}{' '}
+                    <span className="text-xs text-slate-400 font-sans font-normal">{editingProduct.unit.toLowerCase()}</span>
+                  </>
+                )}
             </div>
           </div>
           <button
@@ -1132,7 +1306,6 @@ export const CatalogManager: React.FC = () => {
                 type="number"
                 step="any"
                 min="0"
-                placeholder="Optional"
                 value={editBuyingPrice}
                 onChange={(e) => setEditBuyingPrice(e.target.value)}
                 className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-slate-200 focus:outline-none focus:border-sky-400"
@@ -1162,6 +1335,72 @@ export const CatalogManager: React.FC = () => {
               {Math.round(((parseFloat(editSellingPrice) - (parseFloat(editBuyingPrice) || 0)) / parseFloat(editSellingPrice)) * 100)}% margin)
             </div>
           )}
+
+          {/* Measurement Mode in Edit Modal */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                Measurement Type
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {([
+                  { key: 'STANDARD', label: 'Standard', sub: 'Bottles / Units' },
+                  { key: 'MAKALI', label: 'Makali', sub: 'Units + sh' },
+                  { key: 'MURATINA', label: 'Muratina', sub: 'Container + sh' },
+                  { key: 'KEG', label: 'Keg', sub: 'Scale (kg)' },
+                ] as const).map((opt) => {
+                  const active = editMeasurementMode === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setEditMeasurementMode(opt.key)}
+                      className={`min-h-[46px] px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                        active
+                          ? 'bg-sky-500/15 border-sky-500 text-sky-300'
+                          : 'bg-[#0E1420] border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <div className="text-xs font-bold leading-tight">{opt.label}</div>
+                      <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{opt.sub}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {(editMeasurementMode === 'MAKALI' || editMeasurementMode === 'MURATINA') && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  {editMeasurementMode === 'MURATINA'
+                    ? 'Price Per Container (KES)'
+                    : 'Price Per Full Unit (KES)'}
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={editPricePerUnit}
+                  onChange={(e) => setEditPricePerUnit(e.target.value)}
+                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            )}
+            {editMeasurementMode === 'MURATINA' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  Container Volume (L)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={editVolumeTotal}
+                  onChange={(e) => setEditVolumeTotal(e.target.value)}
+                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            )}
+          </div>
 
           {/* Low Stock Alert Level */}
           <div>
@@ -1212,7 +1451,6 @@ export const CatalogManager: React.FC = () => {
             </div>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight">{viewingProduct.name}</h3>
-              <p className="text-[11px] text-slate-400">Drink Information & Specifications</p>
             </div>
           </div>
           <button
@@ -1244,8 +1482,17 @@ export const CatalogManager: React.FC = () => {
           <div className="p-3 bg-[#0E1420] border border-slate-800 rounded-2xl">
             <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Stock on Shelf</div>
             <div className="text-sm font-bold text-white mt-0.5 font-mono tabular-nums">
-              {inventoryMap.get(viewingProduct.id)?.quantityOnHand ?? 0}{' '}
-              <span className="text-xs text-slate-400 font-sans font-normal">{viewingProduct.unit.toLowerCase()}</span>
+              {isUnitPlusCashProduct(viewingProduct)
+                ? (() => {
+                    const m = resolveInventoryMakali(inventoryMap.get(viewingProduct.id), viewingProduct);
+                    return formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(viewingProduct), viewingProduct);
+                  })()
+                : (
+                  <>
+                    {inventoryMap.get(viewingProduct.id)?.quantityOnHand ?? 0}{' '}
+                    <span className="text-xs text-slate-400 font-sans font-normal">{viewingProduct.unit.toLowerCase()}</span>
+                  </>
+                )}
             </div>
           </div>
 
@@ -1324,29 +1571,19 @@ export const CatalogManager: React.FC = () => {
  </h3>
  </div>
 
- <p className="text-xs text-slate-300 leading-relaxed">
- Choose how you would like to handle this drink:
- </p>
-
  <div className="space-y-2">
  <div className="p-3 rounded-2xl bg-[#0E1420] border border-slate-800 text-xs">
  <div className="font-bold text-white flex items-center gap-1.5">
  <Archive className="w-3.5 h-3.5 text-amber-400" />
- <span>Archive (Recommended)</span>
+ <span>Archive</span>
  </div>
- <p className="text-slate-400 text-[11px] mt-1">
- Removes the drink from active counter shelves so attendants can no longer sell it, while safely keeping past shift sales records and audit history intact.
- </p>
  </div>
 
  <div className="p-3 rounded-2xl bg-[#0E1420] border border-slate-800 text-xs">
  <div className="font-bold text-red-400 flex items-center gap-1.5">
  <Trash2 className="w-3.5 h-3.5" />
- <span>Permanent Delete</span>
+ <span>Delete</span>
  </div>
- <p className="text-slate-400 text-[11px] mt-1">
- Completely wipes the drink definition from the catalog.
- </p>
  </div>
  </div>
 

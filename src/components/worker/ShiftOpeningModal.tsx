@@ -143,13 +143,8 @@ export const ShiftOpeningModal: React.FC<ShiftOpeningModalProps> = ({
  </div>
 
  <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
- {step === 1 ? 'Check Till & M-Pesa Money' : 'Check Drinks on the Shelf'}
+ {step === 1 ? 'Cash & M-Pesa' : 'Shelf Stock'}
  </h2>
- <p className="text-xs sm:text-sm text-slate-400 mt-1">
- {step === 1
- ? 'Before taking orders, count the cash in the drawer and check the M-Pesa balance.'
- : 'Make sure your bottle count is correct so you are not blamed for previous shortages.'}
- </p>
 
  {/* Step Progress Bar */}
  <div className="grid grid-cols-2 gap-2 mt-4">
@@ -163,13 +158,10 @@ export const ShiftOpeningModal: React.FC<ShiftOpeningModalProps> = ({
  <div className="space-y-4">
  {/* Cash in Drawer */}
  <div className="bg-[#0E1420] border border-slate-800 rounded-2xl p-4">
- <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-wider mb-1">
+ <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-wider mb-2">
  <Coins className="w-4 h-4" />
- <span>1. Cash in the Drawer (Float)</span>
+ <span>1. Drawer Cash</span>
  </div>
- <p className="text-xs text-slate-400 mb-2">
- Count the coins and notes left in the cash box for giving change.
- </p>
  <div className="relative">
  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
  KES
@@ -188,15 +180,12 @@ export const ShiftOpeningModal: React.FC<ShiftOpeningModalProps> = ({
 
  {/* M-Pesa Balance */}
  <div className="bg-[#0E1420] border border-slate-800 rounded-2xl p-4">
-								<div className="flex items-center justify-between mb-1">
+								<div className="flex items-center justify-between mb-2">
 									<div className="flex items-center gap-2 text-xs font-bold text-emerald-400 uppercase tracking-wider">
 										<Smartphone className="w-4 h-4" />
-										<span>2. Current M-Pesa Balance</span>
+										<span>2. M-Pesa Balance</span>
 									</div>
 								</div>
-								<p className="text-xs text-slate-400 mb-2">
-									Check the SMS balance on the bar's M-Pesa phone right now.
-								</p>
  <div className="relative">
  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
  KES
@@ -230,8 +219,8 @@ export const ShiftOpeningModal: React.FC<ShiftOpeningModalProps> = ({
  <form onSubmit={handleFinalSubmit} className="space-y-4">
  {/* Fast-Track Match Button */}
  <div className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-emerald-950/30 border border-emerald-800/60">
- <div className="text-xs text-emerald-300">
- Is everything in order as left by the last shift?
+ <div className="text-xs text-emerald-300 font-semibold">
+ Same as last shift?
  </div>
  <button
  type="button"
@@ -288,7 +277,7 @@ export const ShiftOpeningModal: React.FC<ShiftOpeningModalProps> = ({
  type="button"
  onClick={() => adjustCount(p.id, -0.5)}
  className="px-1.5 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 text-slate-300 flex items-center justify-center font-mono text-xs cursor-pointer"
- title="Decrease by half bottle (-0.5)"
+ title="-0.5"
  >
  -½
  </button>
@@ -310,8 +299,6 @@ export const ShiftOpeningModal: React.FC<ShiftOpeningModalProps> = ({
  setPhysicalCounts((prev) => ({ ...prev, [p.id]: Math.round(val * 100) / 100 }));
  }}
  className="w-16 h-9 text-center font-mono font-bold text-sm rounded-xl focus:outline-none bg-slate-900 border border-slate-700 text-white focus:border-emerald-500"
- placeholder="0"
- title="Type count"
  />
  <button
  type="button"
@@ -325,7 +312,7 @@ export const ShiftOpeningModal: React.FC<ShiftOpeningModalProps> = ({
  type="button"
  onClick={() => adjustCount(p.id, 0.5)}
  className="px-1.5 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 text-emerald-400 flex items-center justify-center font-mono text-xs cursor-pointer"
- title="Increase by half bottle (+0.5)"
+ title="+0.5"
  >
  +½
  </button>

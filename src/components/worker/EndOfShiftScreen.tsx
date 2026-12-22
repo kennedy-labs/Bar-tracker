@@ -3,6 +3,16 @@ import { User, Shift, ShiftStockItem, Expense } from '../../types';
 import { store } from '../../services/store';
 import { intelligentMatch } from '../../utils/searchMatcher';
 import {
+  isUnitPlusCashProduct,
+  getMakaliUnitPrice,
+  resolveOpeningMakali,
+  resolveAvailableMakali,
+  resolveClosingMakali,
+  calculateMakaliSold,
+  formatMakali,
+  formatMakaliDelta,
+} from '../../utils/makali';
+import {
  ClipboardCheck,
  CheckCircle2,
  AlertCircle,
@@ -277,12 +287,7 @@ Generated via Bar Track System`;
  {step === 1 && (
  <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-4 sm:p-6 shadow-xl space-y-4">
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
- <div>
- <h3 className="text-sm font-bold text-white">Count Counter Bottles</h3>
- <p className="text-xs text-slate-400">
- Tap + or - to enter bottles left. Units sold are automatically computed.
- </p>
- </div>
+ <h3 className="text-sm font-bold text-white">Count Stock</h3>
 
  {/* Search */}
  <div className="relative w-full sm:w-44">
@@ -291,6 +296,7 @@ Generated via Bar Track System`;
  type="text"
  value={searchQuery}
  onChange={(e) => setSearchQuery(e.target.value)}
+ aria-label="Search drinks"
  className="w-full bg-[#0E1420] border border-slate-800 rounded-xl pl-8 pr-2.5 py-1.5 text-xs text-white focus:outline-none"
  />
  </div>
@@ -417,12 +423,7 @@ Generated via Bar Track System`;
  {/* STEP 2: MONEY COLLECTION */}
  {step === 2 && (
  <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-4 sm:p-6 shadow-xl space-y-4">
- <div>
- <h3 className="text-sm font-bold text-white">Count Money in Drawer & Phone</h3>
- <p className="text-xs text-slate-400">
- Check the expected money below, then enter your physical drawer cash and ending M-Pesa balance.
- </p>
- </div>
+ <h3 className="text-sm font-bold text-white">Cash & M-Pesa</h3>
 
  {/* EXPECTED MONEY SUMMARY CARD (BEFORE INPUTS) */}
  <div className="bg-gradient-to-br from-emerald-950/50 via-[#151D2C] to-[#0E1420] border-2 border-emerald-500/40 rounded-3xl p-4 sm:p-5 shadow-xl space-y-3.5">
@@ -661,12 +662,7 @@ Generated via Bar Track System`;
  onSubmit={handleFinalClose}
  className="bg-[#121824] border border-[#1E293B] rounded-3xl p-4 sm:p-6 shadow-xl space-y-4"
  >
- <div>
- <h3 className="text-sm font-bold text-white">Shift Handover Audit & Variance</h3>
- <p className="text-xs text-slate-400">
- Inspect calculations before closing. Both cashier money and drink counts are compared.
- </p>
- </div>
+ <h3 className="text-sm font-bold text-white">Shift Summary</h3>
 
  {/* Big Variance Indicator */}
  <div
@@ -687,17 +683,10 @@ Generated via Bar Track System`;
  </div>
  <div className="text-2xl font-mono font-black">
  {variance === 0
- ? 'KES 0 (Balanced)'
+ ? 'KES 0'
  : variance > 0
  ? `+KES ${variance.toLocaleString()}`
  : `-KES ${Math.abs(variance).toLocaleString()}`}
- </div>
- <div className="text-xs text-slate-300">
- {variance === 0
- ? 'Total collected money equals drink sales revenue.'
- : variance < 0
- ? 'The drawer/phone is short compared to drinks sold. Please explain in notes.'
- : 'Extra money collected beyond recorded drink sales.'}
  </div>
  </div>
 
@@ -908,7 +897,21 @@ Generated via Bar Track System`;
  {stockItems
  .filter((item) => item.recordedSales > 0 || (item.closingPhysicalCount !== undefined && item.closingPhysicalCount < item.openingPhysicalCount))
  .map((item) => {
- const rev = Math.round(item.recordedSales * item.sellingPrice * 100) / 100;
+ const prod = store.getProducts(true).find((p) => p.id === item.productId);
+ const isMakali = isUnitPlusCashProduct(prod);
+ const price = getMakaliUnitPrice(prod, item.sellingPrice);
+ const openM = isMakali ? resolveOpeningMakali(item, prod) : null;
+ const availM = isMakali ? resolveAvailableMakali(item, prod) : null;
+ const closeM = isMakali && (item.closingUnits !== undefined || item.closingValueRemainder !== undefined || item.closingPhysicalCount !== undefined)
+   ? resolveClosingMakali(item, prod)
+   : null;
+ const soldM = isMakali && closeM
+   ? calculateMakaliSold(availM!, closeM, price).sold
+   : null;
+ const rev = isMakali
+   ? (item.expectedSalesValue ?? soldM?.totalKes ?? 0)
+   : Math.round(item.recordedSales * item.sellingPrice * 100) / 100;
+ const added = item.additions + item.transfersIn;
 
  return (
  <tr key={item.productId} className="hover:bg-slate-900/50">
@@ -916,13 +919,15 @@ Generated via Bar Track System`;
  <span>{item.productName}</span>
  </td>
  <td className="p-2.5 text-center text-slate-400">
-   {item.openingPhysicalCount}
+   {isMakali ? formatMakali(openM!.units, openM!.remainderKes, price, prod) : item.openingPhysicalCount}
  </td>
-  <td className={`p-2.5 text-center ${item.additions + item.transfersIn < 0 ? "text-rose-400 font-bold" : item.additions + item.transfersIn > 0 ? "text-emerald-400" : "text-slate-500"}`}>
-    {item.additions + item.transfersIn > 0
-      ? `+${item.additions + item.transfersIn}`
-      : item.additions + item.transfersIn < 0
-      ? `${item.additions + item.transfersIn}`
+  <td className={`p-2.5 text-center ${added < 0 ? "text-rose-400 font-bold" : added > 0 ? "text-emerald-400" : "text-slate-500"}`}>
+    {isMakali
+      ? (added !== 0 ? formatMakaliDelta(added, price, undefined, undefined, prod) : "-")
+      : added > 0
+      ? `+${added}`
+      : added < 0
+      ? `${added}`
       : "-"}
     {item.adjustmentNote && (
       <div className="text-[10px] text-amber-300 font-normal truncate max-w-[80px] mx-auto" title={item.adjustmentNote}>
@@ -932,10 +937,14 @@ Generated via Bar Track System`;
   </td>
 
  <td className="p-2.5 text-center text-slate-300">
-   {item.closingPhysicalCount !== undefined ? item.closingPhysicalCount : '-'}
+   {isMakali
+     ? (closeM ? formatMakali(closeM.units, closeM.remainderKes, price, prod) : '-')
+     : (item.closingPhysicalCount !== undefined ? item.closingPhysicalCount : '-')}
  </td>
  <td className="p-2.5 text-center font-bold text-emerald-400">
-   {item.recordedSales}
+   {isMakali
+     ? (soldM ? formatMakali(soldM.units, soldM.remainderKes, price, prod) : '0')
+     : item.recordedSales}
  </td>
  <td className="p-2.5 text-right font-bold text-white">
  KES {rev.toLocaleString()}
@@ -1017,10 +1026,7 @@ Generated via Bar Track System`;
  <div className="w-16 h-16 rounded-3xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 mx-auto">
  <ClipboardCheck className="w-8 h-8" />
  </div>
- <h2 className="text-lg font-bold text-white">No Shift in Progress</h2>
- <p className="text-xs text-slate-400">
- There is no active shift to close right now. Go to the Start Screen to launch a new shift.
- </p>
+ <h2 className="text-lg font-bold text-white">No Active Shift</h2>
  <button
  onClick={onGoToStartScreen}
  className="py-3 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/40"

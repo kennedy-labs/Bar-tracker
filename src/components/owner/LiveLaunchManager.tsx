@@ -77,12 +77,8 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
               <span>Operations Launch Desk</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              Start Real Business Operations
+              Start Live
             </h2>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-2xl leading-relaxed">
-              When transitioning from system testing to real bar service, professional systems keep your entire
-              drink menu, prices, and staff accounts intact, while resetting all bottle counts to zero for Day 1 physical counting.
-            </p>
           </div>
         </div>
       </div>
@@ -121,53 +117,22 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
             </h3>
           </div>
 
-          <ul className="space-y-3 text-xs text-slate-300">
-            <li className="flex items-start gap-2.5">
-              <Layers className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold text-white block">
-                  Drink Catalog ({products.length} Drinks)
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  All drink names, categories, units, and bottle volumes remain configured.
-                </span>
-              </div>
+          <ul className="space-y-2.5 text-xs text-slate-300">
+            <li className="flex items-center gap-2.5">
+              <Layers className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-semibold text-white">Drinks ({products.length})</span>
             </li>
-
-            <li className="flex items-start gap-2.5">
-              <DollarSign className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold text-white block">
-                  Selling Prices & Cost Margins
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  Every retail counter price and Keg per-kg rate remains in place.
-                </span>
-              </div>
+            <li className="flex items-center gap-2.5">
+              <DollarSign className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-semibold text-white">Prices</span>
             </li>
-
-            <li className="flex items-start gap-2.5">
-              <Users className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold text-white block">
-                  Staff Accounts & Roles ({users.length} Users)
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  All bartender logins, passwords, and 4-digit PINs are preserved.
-                </span>
-              </div>
+            <li className="flex items-center gap-2.5">
+              <Users className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-semibold text-white">Staff ({users.length})</span>
             </li>
-
-            <li className="flex items-start gap-2.5">
-              <Smartphone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold text-white block">
-                  Business Details & M-Pesa Till
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  {biz.name} profile and Buy Goods / Paybill configurations stay ready.
-                </span>
-              </div>
+            <li className="flex items-center gap-2.5">
+              <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-semibold text-white">{biz.name} & M-Pesa</span>
             </li>
           </ul>
         </div>
@@ -177,59 +142,24 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
           <div className="flex items-center gap-2 pb-3 border-b border-slate-800/80">
             <RotateCcw className="w-5 h-5 text-amber-400" />
             <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-              Reset to 0 for Clean Day 1
+              Reset to 0
             </h3>
           </div>
 
-          <ul className="space-y-3 text-xs text-slate-300">
-            <li className="flex items-start gap-2.5">
-              <div className="w-4 h-4 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 mt-0.5 font-mono text-[10px] font-bold">
+          <ul className="space-y-2.5 text-xs text-slate-300">
+            <li className="flex items-center gap-2.5">
+              <div className="w-4 h-4 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 font-mono text-[10px] font-bold">
                 0
               </div>
-              <div>
-                <span className="font-semibold text-white block">
-                  All Bottle & Can Inventory Counts
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  Stock on hand drops cleanly to 0, ready for initial physical shelf counting.
-                </span>
-              </div>
+              <span className="font-semibold text-white">Stock counts</span>
             </li>
-
-            <li className="flex items-start gap-2.5">
-              <Trash2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold text-white block">
-                  Test Shifts & Shift Ledgers
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  Any trial shift records or draft handovers are wiped clean.
-                </span>
-              </div>
+            <li className="flex items-center gap-2.5">
+              <Trash2 className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="font-semibold text-white">Test shifts</span>
             </li>
-
-            <li className="flex items-start gap-2.5">
-              <Trash2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold text-white block">
-                  Discrepancy & Shrinkage Logs
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  Trial variances cleared so the audit trail begins with authentic operations.
-                </span>
-              </div>
-            </li>
-
-            <li className="flex items-start gap-2.5">
-              <RotateCcw className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold text-white block">
-                  Offline Queue Flushed
-                </span>
-                <span className="text-slate-400 text-[11px]">
-                  Ensures zero test actions linger in local storage or sync buffers.
-                </span>
-              </div>
+            <li className="flex items-center gap-2.5">
+              <Trash2 className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="font-semibold text-white">Alerts</span>
             </li>
           </ul>
         </div>
@@ -240,20 +170,17 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
         <div className="space-y-1">
           <h4 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400" />
-            <span>Safeguard Confirmation</span>
+            <span>Type LAUNCH</span>
           </h4>
-          <p className="text-xs text-slate-400">
-            To prevent accidental resets, please type <strong className="text-emerald-400 font-mono">LAUNCH</strong> in the field below, then click the confirmation button.
-          </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <input
             type="text"
+            aria-label="Type LAUNCH"
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
-            placeholder="Type LAUNCH to verify"
-            className="flex-1 bg-[#0A0E17] border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-mono tracking-wider text-white uppercase placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+            className="flex-1 bg-[#0A0E17] border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-mono tracking-wider text-white uppercase focus:outline-none focus:border-emerald-500"
           />
 
           <button

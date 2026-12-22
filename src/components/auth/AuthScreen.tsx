@@ -242,9 +242,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           <h1 className="text-2xl font-black text-white tracking-tight">
             Bar Track
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Simple Bar Stock & Money Tracker
-          </p>
         </div>
 
         {/* Top switch: Sign In vs Register */}
@@ -308,7 +305,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     required
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
-                    placeholder="e.g. Test bar"
                     disabled={isAuthenticating || lockoutSeconds > 0}
                     className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white focus:outline-none focus:border-emerald-500 text-base sm:text-sm"
                   />
@@ -326,7 +322,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="e.g. worker or owner"
                     disabled={isAuthenticating || lockoutSeconds > 0}
                     className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white focus:outline-none focus:border-emerald-500 text-base sm:text-sm"
                     autoFocus
@@ -345,7 +340,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password"
                     disabled={isAuthenticating || lockoutSeconds > 0}
                     className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white focus:outline-none focus:border-emerald-500 text-base sm:text-sm font-mono"
                   />
@@ -399,7 +393,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Test bar"
                   value={regBusinessName}
                   onChange={(e) => setRegBusinessName(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
@@ -413,7 +406,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. owner"
                   value={regUsername}
                   onChange={(e) => setRegUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                   className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
@@ -429,7 +421,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     type="password"
                     required
                     minLength={4}
-                    placeholder="Password"
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
@@ -443,7 +434,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     type="password"
                     required
                     minLength={4}
-                    placeholder="Retype password"
                     value={regConfirmPassword}
                     onChange={(e) => setRegConfirmPassword(e.target.value)}
                     className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"

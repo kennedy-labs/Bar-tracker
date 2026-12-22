@@ -3,6 +3,18 @@ import { Product, User } from '../../types';
 import { store } from '../../services/store';
 import { useBackHandler } from '../../services/navigationHistory';
 import {
+  isUnitPlusCashProduct,
+  isMuratinaProduct,
+  getContainerVolumeLabel,
+  getMakaliUnitPrice,
+  decimalToMakali,
+  normalizeMakali,
+  formatMakali,
+  formatMakaliWithCash,
+  kesToMakali,
+  makaliToCompatNumber,
+} from '../../utils/makali';
+import {
   X,
   Check,
   ShieldCheck,
@@ -30,8 +42,22 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
   onSuccess,
 }) => {
   useBackHandler(isOpen, onClose, 'stock-adjustment-modal');
+  const isMakali = isUnitPlusCashProduct(product);
+  const volLabel = getContainerVolumeLabel(product);
+  const makaliPrice = getMakaliUnitPrice(product);
+  const currentMakali = isMakali ? decimalToMakali(currentStock, makaliPrice) : null;
+  const initMakali = isMakali
+    ? decimalToMakali(initialTargetStock !== undefined ? initialTargetStock : currentStock, makaliPrice)
+    : null;
+
   const [targetStockStr, setTargetStockStr] = useState<string>(
     initialTargetStock !== undefined ? String(initialTargetStock) : String(currentStock)
+  );
+  const [targetUnitsStr, setTargetUnitsStr] = useState<string>(
+    initMakali ? String(initMakali.units) : '0'
+  );
+  const [targetRemStr, setTargetRemStr] = useState<string>(
+    initMakali ? String(initMakali.remainderKes) : '0'
   );
 
   const initialDelta = (initialTargetStock !== undefined ? initialTargetStock : currentStock) - currentStock;
@@ -42,10 +68,18 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
 
   if (!isOpen) return null;
 
-  const parsedTarget = Math.max(0, parseFloat(targetStockStr) || 0);
-  const delta = Math.round((parsedTarget - currentStock) * 100) / 100;
+  const targetMakali = isMakali
+    ? normalizeMakali(parseFloat(targetUnitsStr) || 0, parseFloat(targetRemStr) || 0, makaliPrice)
+    : null;
+  const parsedTarget = isMakali
+    ? makaliToCompatNumber(targetMakali!.totalKes, makaliPrice)
+    : Math.max(0, parseFloat(targetStockStr) || 0);
+  const deltaKes = isMakali ? targetMakali!.totalKes - currentMakali!.totalKes : 0;
+  const delta = isMakali
+    ? (makaliPrice > 0 ? deltaKes / makaliPrice : 0)
+    : Math.round((parsedTarget - currentStock) * 100) / 100;
   const unitPrice = product.sellingPrice || 0;
-  const valueDeltaKes = Math.round(Math.abs(delta) * unitPrice);
+  const valueDeltaKes = isMakali ? Math.abs(deltaKes) : Math.round(Math.abs(delta) * unitPrice);
 
   const handleConfirm = () => {
     setIsSubmitting(true);
@@ -60,6 +94,12 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             : 'Broken or lost',
         actorName: currentUser.name || 'Owner',
         actorRole: currentUser.role,
+        ...(isMakali
+          ? {
+              units: targetMakali!.units,
+              remainderKes: targetMakali!.remainderKes,
+            }
+          : {}),
       });
 
       if (onSuccess) {
@@ -95,29 +135,78 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
         </div>
 
         {/* Count Input Display */}
-        <div className="mt-4 flex flex-col items-center justify-center p-4 rounded-2xl bg-[#0B0F17] border border-slate-800/80">
-          <input
-            type="number"
-            min="0"
-            step="any"
-            value={targetStockStr}
-            onChange={(e) => setTargetStockStr(e.target.value)}
-            className="w-36 bg-slate-900 border border-slate-700 rounded-2xl px-4 py-2.5 text-3xl font-black font-mono text-white text-center focus:outline-none focus:border-emerald-500 shadow-inner"
-            autoFocus
-          />
-        </div>
+        {isMakali ? (
+          <div className="mt-4 p-4 rounded-2xl bg-[#0B0F17] border border-slate-800/80 space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-mono uppercase text-slate-400 mb-1">
+                  {isMuratinaProduct(product)
+                    ? volLabel ? `Full Containers (${volLabel})` : 'Full Containers'
+                    : 'Full Units'}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  value={targetUnitsStr}
+                  onChange={(e) => setTargetUnitsStr(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-2xl px-3 py-2.5 text-2xl font-black font-mono text-white text-center focus:outline-none focus:border-emerald-500 shadow-inner"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-mono uppercase text-slate-400 mb-1">
+                  Extra Value (sh)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  value={targetRemStr}
+                  onChange={(e) => setTargetRemStr(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-2xl px-3 py-2.5 text-2xl font-black font-mono text-white text-center focus:outline-none focus:border-emerald-500 shadow-inner"
+                />
+              </div>
+            </div>
+            <div className="text-center text-xs font-mono text-emerald-400 tabular-nums">
+              {formatMakaliWithCash(targetMakali!.units, targetMakali!.remainderKes, makaliPrice, product)}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-col items-center justify-center p-4 rounded-2xl bg-[#0B0F17] border border-slate-800/80">
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={targetStockStr}
+              onChange={(e) => setTargetStockStr(e.target.value)}
+              className="w-36 bg-slate-900 border border-slate-700 rounded-2xl px-4 py-2.5 text-3xl font-black font-mono text-white text-center focus:outline-none focus:border-emerald-500 shadow-inner"
+              autoFocus
+            />
+          </div>
+        )}
 
         {/* Difference summary */}
-        {delta !== 0 && (
+        {(isMakali ? deltaKes !== 0 : delta !== 0) && (
           <div
             className={`mt-2.5 p-2.5 rounded-xl border text-xs flex items-center justify-between ${
-              delta < 0
+              (isMakali ? deltaKes : delta) < 0
                 ? 'bg-amber-950/30 border-amber-800/50 text-amber-300'
                 : 'bg-emerald-950/30 border-emerald-800/50 text-emerald-300'
             }`}
           >
             <span>
-              Difference: <strong className="font-mono">{delta > 0 ? `+${delta}` : delta}</strong> {product.unit.toLowerCase()}
+              Difference:{' '}
+              <strong className="font-mono">
+                {isMakali
+                  ? (() => {
+                      const d = kesToMakali(Math.abs(deltaKes), makaliPrice);
+                      return `${deltaKes > 0 ? '+' : '-'}${formatMakali(d.units, d.remainderKes, makaliPrice, product)}`;
+                    })()
+                  : `${delta > 0 ? `+${delta}` : delta} ${product.unit.toLowerCase()}`}
+              </strong>
             </span>
             <span className="font-mono text-[11px] text-slate-400">
               KES {valueDeltaKes.toLocaleString()}

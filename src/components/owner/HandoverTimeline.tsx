@@ -46,11 +46,8 @@ export const HandoverTimeline: React.FC<HandoverTimelineProps> = ({
       <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-content tracking-tight">
-            Shift Handover Accountability Trail
+            Handovers
           </h2>
-          <p className="text-xs text-muted mt-0.5">
-            Track consecutive shift transitions, shelf mismatches, cash shortages, and net profit per shift.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">

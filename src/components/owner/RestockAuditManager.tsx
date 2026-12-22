@@ -77,12 +77,9 @@ export const RestockAuditManager: React.FC<RestockAuditManagerProps> = ({ curren
  <PackagePlus className="w-4 h-4" />
  </span>
  <h3 className="text-base font-bold text-white tracking-tight">
- Worker Restock Deliveries & Immutability Audit
+ Restock Log
  </h3>
  </div>
- <p className="text-xs text-slate-400 mt-0.5">
- When workers add counter stock, records appear here. Saving an addition locks it permanently as immutable to deletion.
- </p>
  </div>
 
  {/* Filter Pills */}

@@ -21,7 +21,7 @@ export const PWAInstallButton: React.FC<{ className?: string; compact?: boolean 
         <button
           type="button"
           onClick={install}
-          title="Install BarTrack directly on your phone as an app"
+          title="Install"
           className={
             className ||
             `flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-all cursor-pointer active:scale-95 ${
@@ -42,7 +42,7 @@ export const PWAInstallButton: React.FC<{ className?: string; compact?: boolean 
       <button
         type="button"
         onClick={() => setShowGuide(true)}
-        title="Add BarTrack to your mobile home screen"
+        title="Install"
         className={
           className ||
           `flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium bg-[#131A26] hover:bg-[#1C2638] border border-slate-700/70 text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer active:scale-95 ${
@@ -68,7 +68,6 @@ export const PWAInstallButton: React.FC<{ className?: string; compact?: boolean 
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white">Install BarTrack</h3>
-                  <p className="text-[11px] text-slate-400">Add to your phone for 1-tap counter access</p>
                 </div>
               </div>
               <button

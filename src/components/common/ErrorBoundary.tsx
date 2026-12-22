@@ -66,10 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
               ⚠️
             </div>
             <div>
-              <h2 className="text-lg font-black text-white tracking-tight">System Recovery</h2>
-              <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                A component interrupted startup. You can resume by reloading or performing a clean cache restart.
-              </p>
+              <h2 className="text-lg font-black text-white tracking-tight">Error — Reload</h2>
             </div>
             {this.state.error && (
               <div className="text-[11px] font-mono text-rose-300 bg-[#1a1a25] border border-slate-800 rounded-xl p-3 text-left max-h-24 overflow-y-auto break-all">

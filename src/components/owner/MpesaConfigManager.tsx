@@ -313,11 +313,8 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  <div className="w-12 h-12 rounded-2xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 mx-auto">
  <Trash2 className="w-6 h-6" />
  </div>
- <div className="text-center space-y-1">
- <h3 className="text-lg font-black text-white">Delete M-Pesa Account?</h3>
- <p className="text-xs text-slate-400">
- Are you sure you want to remove this account? Previous shift reconciliation history will not be lost.
- </p>
+ <div className="text-center">
+ <h3 className="text-lg font-black text-white">Delete M-Pesa?</h3>
  </div>
  <div className="grid grid-cols-2 gap-2 pt-2">
  <button
@@ -522,7 +519,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  {/* Placement / Notes */}
  <div className="space-y-1.5">
  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">
- Internal Placement Note (Optional)
+ Note
  </label>
  <input
  type="text"

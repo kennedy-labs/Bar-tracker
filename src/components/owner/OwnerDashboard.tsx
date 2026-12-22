@@ -3,6 +3,12 @@ import { Shift, Discrepancy, User } from '../../types';
 import { store } from '../../services/store';
 import { useBackHandler } from '../../services/navigationHistory';
 import {
+  isUnitPlusCashProduct,
+  getMakaliUnitPrice,
+  decimalToMakali,
+  formatMakali,
+} from '../../utils/makali';
+import {
   Banknote,
   ShieldAlert,
   CheckCircle2,
@@ -568,7 +574,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                             item.severity === 'OUT' ? 'text-danger' : 'text-warn'
                           }`}
                         >
-                          {item.severity === 'OUT' ? 'OUT (0)' : `${item.quantityOnHand} left`}
+                          {item.severity === 'OUT'
+                            ? 'OUT (0)'
+                            : isUnitPlusCashProduct(item.product)
+                            ? (() => {
+                                const price = getMakaliUnitPrice(item.product);
+                                const m =
+                                  item.unitsOnHand !== undefined || item.valueRemainder !== undefined
+                                    ? { units: item.unitsOnHand ?? 0, remainderKes: item.valueRemainder ?? 0 }
+                                    : decimalToMakali(item.quantityOnHand, price);
+                                return `${formatMakali(m.units, m.remainderKes, price, item.product)} left`;
+                              })()
+                            : `${item.quantityOnHand} left`}
                         </span>
                       </div>
                     </div>
@@ -597,11 +614,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <div>
               <h2 className="text-lg font-bold text-content flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-danger shrink-0" />
-                <span>Shortages & Missing Stock</span>
+                <span>Alerts</span>
               </h2>
-              <p className="text-xs text-muted mt-0.5">
-                Cash, M-Pesa, or shelf bottle mismatches flagged at opening or closing handover.
-              </p>
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -625,10 +639,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           {filteredDiscrepancies.length === 0 ? (
             <div className="p-10 text-center">
               <CheckCircle2 className="w-9 h-9 text-brand mx-auto mb-2" />
-              <div className="text-sm font-bold text-content">No Shortages Found</div>
-              <p className="text-xs text-muted mt-1">
-                All bottle counts and drawer totals match expected sales.
-              </p>
+              <div className="text-sm font-bold text-content">No Alerts</div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

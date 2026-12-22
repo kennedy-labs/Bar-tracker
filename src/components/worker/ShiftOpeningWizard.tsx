@@ -2,6 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { Product, InventoryItem } from '../../types';
 import { store } from '../../services/store';
 import {
+  isUnitPlusCashProduct,
+  isMuratinaProduct,
+  getContainerVolumeLabel,
+  getMakaliUnitPrice,
+  normalizeMakali,
+  resolveInventoryMakali,
+  resolveOpeningMakali,
+  formatMakali,
+  formatMakaliWithCash,
+  makaliToCompatNumber,
+  kesToMakali,
+} from '../../utils/makali';
+import {
   Smartphone,
   Coins,
   X,
@@ -23,6 +36,7 @@ interface ShiftOpeningWizardProps {
     openingCashFloat: number;
     openingMpesaBalance: number;
     physicalCounts: Record<string, number>;
+    measuredCounts?: Record<string, { units: number; remainderKes: number }>;
     inconsistencyNote?: string;
   }) => void;
   isRevision?: boolean;
@@ -80,7 +94,31 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
     return map;
   }, [products, inventory, isRevision, activeShift, shiftStockItems]);
 
+  const systemMakali = useMemo(() => {
+    const map: Record<string, { units: number; remainderKes: number; totalKes: number }> = {};
+    products.forEach((p) => {
+      if (!isUnitPlusCashProduct(p)) return;
+      if (isRevision && activeShift) {
+        const ssi = shiftStockItems.find((s) => s.productId === p.id);
+        map[p.id] = ssi
+          ? resolveOpeningMakali(ssi, p)
+          : normalizeMakali(0, 0, getMakaliUnitPrice(p));
+      } else {
+        const inv = inventory.find((i) => i.productId === p.id);
+        map[p.id] = resolveInventoryMakali(inv, p);
+      }
+    });
+    return map;
+  }, [products, inventory, isRevision, activeShift, shiftStockItems]);
+
   const [counts, setCounts] = useState<Record<string, number>>(() => ({ ...systemCounts }));
+  const [makaliCounts, setMakaliCounts] = useState<Record<string, { units: number; remainderKes: number }>>(() => {
+    const init: Record<string, { units: number; remainderKes: number }> = {};
+    Object.entries(systemMakali).forEach(([id, val]) => {
+      init[id] = { units: val.units, remainderKes: val.remainderKes };
+    });
+    return init;
+  });
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -91,12 +129,26 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
   }, [products]);
 
   const totalExpectedUnits = useMemo(() => {
-    return products.reduce((sum, p) => sum + (systemCounts[p.id] || 0), 0);
-  }, [products, systemCounts]);
+    return products.reduce((sum, p) => {
+      if (isUnitPlusCashProduct(p)) {
+        return sum + (systemMakali[p.id]?.units || 0);
+      }
+      return sum + (systemCounts[p.id] || 0);
+    }, 0);
+  }, [products, systemCounts, systemMakali]);
 
   const mismatchItems = useMemo(() => {
-    return products.filter((p) => (counts[p.id] ?? systemCounts[p.id] ?? 0) !== (systemCounts[p.id] ?? 0));
-  }, [products, counts, systemCounts]);
+    return products.filter((p) => {
+      if (isUnitPlusCashProduct(p)) {
+        const price = getMakaliUnitPrice(p);
+        const sys = systemMakali[p.id] || normalizeMakali(0, 0, price);
+        const curRaw = makaliCounts[p.id] || { units: sys.units, remainderKes: sys.remainderKes };
+        const cur = normalizeMakali(curRaw.units, curRaw.remainderKes, price);
+        return cur.totalKes !== sys.totalKes;
+      }
+      return (counts[p.id] ?? systemCounts[p.id] ?? 0) !== (systemCounts[p.id] ?? 0);
+    });
+  }, [products, counts, systemCounts, makaliCounts, systemMakali]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -112,6 +164,19 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
     setCounts((prev) => ({ ...prev, [productId]: clean }));
   };
 
+  const handleAdjustMakali = (product: Product, units: number, remainderKes: number) => {
+    const price = getMakaliUnitPrice(product);
+    const norm = normalizeMakali(units, remainderKes, price);
+    setMakaliCounts((prev) => ({
+      ...prev,
+      [product.id]: { units: norm.units, remainderKes: norm.remainderKes },
+    }));
+    setCounts((prev) => ({
+      ...prev,
+      [product.id]: makaliToCompatNumber(norm.totalKes, price),
+    }));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onConfirmOpen({
@@ -119,6 +184,7 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
       openingCashFloat: 0,
       openingMpesaBalance: parseFloat(openingMpesaBalance) || 0,
       physicalCounts: counts,
+      measuredCounts: makaliCounts,
       inconsistencyNote: inconsistencyNote.trim() || undefined,
     });
   };
@@ -133,19 +199,8 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
               {isRevision ? 'Revise Opening Floats' : 'Shift Handover Verification'}
             </div>
             <h2 className="text-lg font-bold text-content mt-0.5">
-              {isRevision ? 'Update Drawer & M-Pesa Float' : `Opening Counter · ${workerName}`}
+              {isRevision ? 'Edit Float' : `Open · ${workerName}`}
             </h2>
-            {!isRevision && lastClosedShift && (
-              <p className="text-xs text-muted mt-1">
-                Inherited from {lastClosedShift.workerName} ·{' '}
-                {new Date(lastClosedShift.closedAt || lastClosedShift.openedAt).toLocaleString([], {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </p>
-            )}
           </div>
 
           {isRevision && onCancel && (
@@ -204,7 +259,6 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                 value={openingCoinsFloat}
                 onChange={(e) => setOpeningCoinsFloat(e.target.value)}
                 className="w-full min-h-[44px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3.5 py-2 text-base font-bold font-mono text-content focus:outline-none tabular-nums"
-                placeholder="0"
               />
             </div>
 
@@ -221,7 +275,6 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                 value={openingMpesaBalance}
                 onChange={(e) => setOpeningMpesaBalance(e.target.value)}
                 className="w-full min-h-[44px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3.5 py-2 text-base font-bold font-mono text-content focus:outline-none tabular-nums"
-                placeholder="0"
               />
             </div>
           </div>
@@ -240,13 +293,13 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                   />
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-content">
-                      Flag Opening Stock Mismatch
+                      Mismatch
                     </div>
-                    <div className="text-[11px] text-muted truncate">
-                      {mismatchItems.length > 0
-                        ? `${mismatchItems.length} item(s) differ from handover`
-                        : 'Only open if shelf bottles do not match handover'}
-                    </div>
+                    {mismatchItems.length > 0 && (
+                      <div className="text-[11px] text-muted truncate">
+                        {mismatchItems.length} different
+                      </div>
+                    )}
                   </div>
                 </div>
                 {showMismatchPanel ? (
@@ -265,8 +318,8 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Find mismatched drink..."
-                      className="w-full min-h-[42px] bg-surface border border-line rounded-xl pl-9 pr-3 text-sm text-content placeholder:text-faint focus:outline-none focus:border-brand"
+                      aria-label="Search drinks"
+                      className="w-full min-h-[42px] bg-surface border border-line rounded-xl pl-9 pr-3 text-sm text-content focus:outline-none focus:border-brand"
                     />
                   </div>
 
@@ -301,6 +354,75 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                   {/* Items */}
                   <div className="max-h-64 overflow-y-auto divide-y divide-line-soft border border-line rounded-xl bg-surface">
                     {filteredProducts.map((p) => {
+                      if (isUnitPlusCashProduct(p)) {
+                        const price = getMakaliUnitPrice(p);
+                        const volLabel = getContainerVolumeLabel(p);
+                        const sys = systemMakali[p.id] || normalizeMakali(0, 0, price);
+                        const curRaw = makaliCounts[p.id] || { units: sys.units, remainderKes: sys.remainderKes };
+                        const cur = normalizeMakali(curRaw.units, curRaw.remainderKes, price);
+                        const diffKes = cur.totalKes - sys.totalKes;
+
+                        return (
+                          <div key={p.id} className="p-3 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-content truncate">{p.name}</div>
+                                <div className="text-[11px] text-muted font-mono tabular-nums mt-0.5">
+                                  Expected {formatMakaliWithCash(sys.units, sys.remainderKes, price, p)}
+                                </div>
+                              </div>
+                              {diffKes !== 0 && (
+                                <span className={`text-[11px] font-mono font-bold shrink-0 ${diffKes < 0 ? 'text-danger' : 'text-brand-strong'}`}>
+                                  {(() => {
+                                    const d = kesToMakali(Math.abs(diffKes), price);
+                                    return `${diffKes > 0 ? '+' : '-'}${formatMakali(d.units, d.remainderKes, price, p)} (KES ${Math.abs(diffKes).toLocaleString()})`;
+                                  })()}
+                                </span>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] font-mono uppercase text-muted">
+                                  {isMuratinaProduct(p)
+                                    ? volLabel ? `Full (${volLabel})` : 'Full Containers'
+                                    : 'Full Units'}
+                                </label>
+                                <input
+                                  type="number"
+                                  step="1"
+                                  inputMode="numeric"
+                                  min="0"
+                                  value={curRaw.units}
+                                  onChange={(e) => {
+                                    const u = parseFloat(e.target.value);
+                                    handleAdjustMakali(p, isNaN(u) ? 0 : u, curRaw.remainderKes);
+                                  }}
+                                  className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line-strong text-center font-mono text-sm font-bold text-content tabular-nums focus:outline-none focus:border-brand"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-mono uppercase text-muted">Extra Value (sh)</label>
+                                <input
+                                  type="number"
+                                  step="1"
+                                  inputMode="numeric"
+                                  min="0"
+                                  value={curRaw.remainderKes}
+                                  onChange={(e) => {
+                                    const r = parseFloat(e.target.value);
+                                    handleAdjustMakali(p, curRaw.units, isNaN(r) ? 0 : r);
+                                  }}
+                                  className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line-strong text-center font-mono text-sm font-bold text-content tabular-nums focus:outline-none focus:border-brand"
+                                />
+                              </div>
+                            </div>
+                            <div className="text-[11px] font-mono text-brand-strong tabular-nums">
+                              Counted: {formatMakaliWithCash(cur.units, cur.remainderKes, price, p)}
+                            </div>
+                          </div>
+                        );
+                      }
+
                       const expected = systemCounts[p.id] ?? 0;
                       const actual = counts[p.id] ?? expected;
                       const diff = actual - expected;
@@ -358,14 +480,13 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                   {mismatchItems.length > 0 && (
                     <div>
                       <label className="block text-[11px] font-semibold text-muted uppercase tracking-wider mb-1">
-                        Handover Discrepancy Note (Optional)
+                        Note
                       </label>
                       <input
                         type="text"
                         value={inconsistencyNote}
                         onChange={(e) => setInconsistencyNote(e.target.value)}
-                        placeholder="e.g. 2 Tusker bottles missing on top shelf at handover"
-                        className="w-full min-h-[42px] bg-surface border border-line rounded-xl px-3 text-xs text-content placeholder:text-faint focus:outline-none focus:border-warn"
+                        className="w-full min-h-[42px] bg-surface border border-line rounded-xl px-3 text-xs text-content focus:outline-none focus:border-warn"
                       />
                     </div>
                   )}

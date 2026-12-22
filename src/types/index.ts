@@ -77,6 +77,9 @@ export interface InventoryItem {
   productId: string;
   quantityOnHand: number;
   updatedAt: string;
+  // Exact integer Makali fields (whole units + extra KES)
+  unitsOnHand?: number;
+  valueRemainder?: number;
 }
 
 export type MpesaAccountType =
@@ -127,11 +130,19 @@ export interface ShiftStockItem {
   closingNote?: string;
   updatedAt?: string;
 
-  // Raw measured product closing inputs
+  // Raw measured product opening & closing inputs
+  openingUnits?: number;
+  openingValueRemainder?: number;
   closingUnits?: number;
   closingValueRemainder?: number;
   closingLitres?: number;
   closingGrossWeightKg?: number;
+
+  // Exact integer cash reconciliation outputs for Makali
+  soldUnits?: number;
+  soldValueRemainder?: number;
+  expectedClosingValue?: number;
+  expectedSalesValue?: number;
 }
 
 export interface Shift {

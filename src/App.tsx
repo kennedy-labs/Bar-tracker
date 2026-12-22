@@ -99,6 +99,13 @@ export default function App() {
       store.setCurrentBusiness(authentic.businessId);
     }
     authService.createSession(authentic);
+    if (typeof window !== 'undefined' && window.location.hash.toLowerCase().includes('dev-setup')) {
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        window.location.hash = '';
+      }
+    }
     // Set appropriate initial tab
     if (authentic.role === 'OWNER') {
       handleTabChange('overview');
@@ -118,7 +125,18 @@ export default function App() {
     const unsubscribe = store.subscribe(() => {
       setTick((t) => t + 1);
     });
-    return unsubscribe;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void store.refreshFromCloud(false);
+      }
+    };
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
   }, []);
 
   // Connect tab changes with phone back-button navigation
@@ -143,7 +161,11 @@ export default function App() {
     // Prevents local storage role escalation / tampering
     const verifyUser = async () => {
       const authoritative = await store.verifyAuthoritativeUser(currentUser.id);
-      if (!authoritative || authoritative.isArchived) {
+      if (authoritative === undefined) {
+        // Network/relay temporarily unreachable — keep the active authenticated session alive
+        return;
+      }
+      if (authoritative === null || authoritative.isArchived) {
         handleLogout();
         return;
       }

@@ -99,9 +99,6 @@ export const PartnerBarsManager: React.FC = () => {
             <h3 className="text-base sm:text-lg font-bold text-white mt-1">
               {currentBiz.name}
             </h3>
-            <p className="text-xs text-slate-400">
-              One-time pairing code valid strictly for the active shift. Expires automatically when the shift closes.
-            </p>
           </div>
 
           {/* One-Time Shift Code Box */}
@@ -127,7 +124,7 @@ export const PartnerBarsManager: React.FC = () => {
                 <button
                   onClick={handleRegenerateCode}
                   className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
-                  title="Rotate / Generate New Code"
+                  title="New code"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
@@ -137,8 +134,7 @@ export const PartnerBarsManager: React.FC = () => {
             <div className="p-3 rounded-2xl bg-amber-950/30 border border-amber-800/60 text-xs text-amber-300 flex items-center gap-2">
               <Lock className="w-4 h-4 text-amber-400 shrink-0" />
               <div>
-                <div className="font-bold">No Active Shift Open</div>
-                <div className="text-[10px] text-amber-400/80">Open a shift on the Counter to generate a one-time transfer code.</div>
+                <div className="font-bold">No Active Shift</div>
               </div>
             </div>
           )}
@@ -188,11 +184,8 @@ export const PartnerBarsManager: React.FC = () => {
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
               <Truck className="w-4 h-4 text-amber-400" />
-              <span>Connected Partner Bars & Net Cost Balance</span>
+              <span>Partner Bars</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Automated financial cost accounting for partner stock transfers
-            </p>
           </div>
           <span className="text-xs font-mono font-bold text-slate-400">
             {partners.length} Linked
@@ -201,7 +194,7 @@ export const PartnerBarsManager: React.FC = () => {
 
         {partners.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-800 rounded-2xl">
-            No partner bars connected yet. Enter a 6-digit bar code or phone number above to link with your first partner bar.
+            No partner bars yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -270,11 +263,8 @@ export const PartnerBarsManager: React.FC = () => {
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-              Inter-Bar Stock Transfer Ledger
+              Transfer History
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Itemized history of all dispatched and accepted deliveries
-            </p>
           </div>
           <span className="text-xs font-mono text-slate-400 font-bold">
             {transfers.length} Records
@@ -283,7 +273,7 @@ export const PartnerBarsManager: React.FC = () => {
 
         {transfers.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-800 rounded-2xl">
-            No stock transfers recorded yet. Dispatched deliveries will appear here.
+            No transfers yet.
           </div>
         ) : (
           <div className="overflow-x-auto border border-slate-800 rounded-2xl bg-[#0E1420]">

@@ -63,11 +63,8 @@ export const PWAInstallCard: React.FC<{ className?: string }> = ({ className = '
               </span>
             </div>
             <h3 className="text-sm font-bold text-white tracking-tight">
-              Install BarTrack on Your Phone
+              Install App
             </h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Add to your home screen for 1-tap counter access, faster loading, and full-screen workspace.
-            </p>
 
             <div className="pt-2 flex items-center gap-2 flex-wrap">
               <button
@@ -105,8 +102,7 @@ export const PWAInstallCard: React.FC<{ className?: string }> = ({ className = '
                   <Smartphone className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">Install BarTrack</h3>
-                  <p className="text-[11px] text-slate-400">Add to phone home screen</p>
+                  <h3 className="text-sm font-bold text-white">Install App</h3>
                 </div>
               </div>
               <button

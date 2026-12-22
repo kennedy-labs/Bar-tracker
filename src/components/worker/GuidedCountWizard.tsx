@@ -3,6 +3,21 @@ import { Product, Shift, ShiftStockItem, StockAdditionRecord } from '../../types
 import { store } from '../../services/store';
 import { useBackHandler } from '../../services/navigationHistory';
 import {
+  isUnitPlusCashProduct,
+  isMuratinaProduct,
+  getContainerVolumeLabel,
+  getMakaliUnitPrice,
+  normalizeMakali,
+  resolveOpeningMakali,
+  resolveAvailableMakali,
+  resolveClosingMakali,
+  calculateMakaliSold,
+  formatMakali,
+  formatMakaliDelta,
+  formatMakaliWithCash,
+  makaliToCompatNumber,
+} from '../../utils/makali';
+import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -184,41 +199,15 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
   };
 
   const setMakaliClosing = (product: Product, units: number, valueRemainder: number) => {
-    const pricePerUnit = product.pricePerUnit || product.sellingPrice || 1;
-    const cleanUnits = Math.max(0, Math.floor(units));
-    const cleanRem = Math.max(0, valueRemainder);
-    const effectivePhysical = cleanUnits + (cleanRem / pricePerUnit);
+    const pricePerUnit = getMakaliUnitPrice(product);
+    const norm = normalizeMakali(units, valueRemainder, pricePerUnit);
+    const effectivePhysical = makaliToCompatNumber(norm.totalKes, pricePerUnit);
 
     store.updateShiftStockItemRow({
       shiftId: shift.id,
       productId: product.id,
-      closingUnits: cleanUnits,
-      closingValueRemainder: cleanRem,
-      closingPhysicalCount: effectivePhysical,
-    });
-    const nextCounted = countedSet.has(product.id) ? countedIds : [...countedIds, product.id];
-    setCountedIds(nextCounted);
-    persistDraft(activeStep, nextCounted);
-  };
-
-  const setMuratinaClosing = (product: Product, litres: number, valueRemainder: number) => {
-    const volTotal = product.volumeTotal || 10;
-    const pricePerUnit = product.pricePerUnit || product.sellingPrice || 1;
-    const unitPricePerLitre = pricePerUnit / volTotal;
-    const cleanLitres = Math.max(0, litres);
-    const cleanRem = Math.max(0, valueRemainder);
-
-    let totalLitres = cleanLitres;
-    if (cleanLitres === 0 && cleanRem > 0 && unitPricePerLitre > 0) {
-      totalLitres = cleanRem / unitPricePerLitre;
-    }
-    const effectivePhysical = totalLitres / volTotal;
-
-    store.updateShiftStockItemRow({
-      shiftId: shift.id,
-      productId: product.id,
-      closingLitres: cleanLitres > 0 ? cleanLitres : undefined,
-      closingValueRemainder: cleanRem > 0 ? cleanRem : undefined,
+      closingUnits: norm.units,
+      closingValueRemainder: norm.remainderKes,
       closingPhysicalCount: effectivePhysical,
     });
     const nextCounted = countedSet.has(product.id) ? countedIds : [...countedIds, product.id];
@@ -454,12 +443,8 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                 type="text"
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
-                placeholder={
-                  activeStep === 'ALL'
-                    ? 'Search all drinks...'
-                    : `Filter ${CATEGORY_LABELS[activeStep] || activeStep.toLowerCase()}...`
-                }
-                className="w-full min-h-[42px] bg-surface border border-line rounded-xl pl-10 pr-9 text-sm text-content placeholder:text-faint focus:outline-none focus:border-brand"
+                aria-label="Search drinks"
+                className="w-full min-h-[42px] bg-surface border border-line rounded-xl pl-10 pr-9 text-sm text-content focus:outline-none focus:border-brand"
               />
               {filterQuery && (
                 <button
@@ -486,9 +471,38 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                 const closing = getClosingValue(p);
                 const isVerified = countedSet.has(p.id) || ssi?.closingPhysicalCount !== undefined;
 
-                const sold = Math.round(Math.max(0, available - closing) * 100) / 100;
+                const isMakali = isUnitPlusCashProduct(p);
+                const volLabel = getContainerVolumeLabel(p);
+                const makaliPrice = isMakali ? getMakaliUnitPrice(p) : 0;
+                const openMakali = isMakali
+                  ? (ssi ? resolveOpeningMakali(ssi, p) : normalizeMakali(0, 0, makaliPrice))
+                  : null;
+                const availMakali = isMakali
+                  ? (ssi ? resolveAvailableMakali(ssi, p) : normalizeMakali(0, 0, makaliPrice))
+                  : null;
+                const rawUnitsStr = localInputs[`${p.id}_units`];
+                const rawRemStr = localInputs[`${p.id}_rem`];
+                const closeMakali = isMakali
+                  ? (() => {
+                      const base = ssi
+                        ? resolveClosingMakali(ssi, p, closing)
+                        : availMakali!;
+                      const u = rawUnitsStr !== undefined ? (parseFloat(rawUnitsStr) || 0) : base.units;
+                      const r = rawRemStr !== undefined ? (parseFloat(rawRemStr) || 0) : base.remainderKes;
+                      return normalizeMakali(u, r, makaliPrice);
+                    })()
+                  : null;
+                const makaliCalc = isMakali
+                  ? calculateMakaliSold(availMakali!, closeMakali!, makaliPrice)
+                  : null;
+
+                const sold = isMakali
+                  ? makaliCalc!.sold.totalKes
+                  : Math.round(Math.max(0, available - closing) * 100) / 100;
                 const rate = p.sellingPrice || 0;
-                const revenue = Math.round(sold * rate * 100) / 100;
+                const revenue = isMakali
+                  ? makaliCalc!.sold.totalKes
+                  : Math.round(sold * rate * 100) / 100;
                 const displayInput = localInputs[p.id] !== undefined ? localInputs[p.id] : String(closing);
 
                 return (
@@ -506,8 +520,19 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                           </span>
                         </div>
                         <div className="text-xs text-muted font-mono tabular-nums mt-0.5 sm:pl-5.5">
-                          Open {open} · {added >= 0 ? `+${added}` : added} · Avail {available} · KES{' '}
-                          {rate.toLocaleString()}
+                          {isMakali ? (
+                            <>
+                              Open {formatMakali(openMakali!.units, openMakali!.remainderKes, makaliPrice, p)} ·{' '}
+                              {formatMakaliDelta(added, makaliPrice, undefined, undefined, p)} · Avail{' '}
+                              {formatMakali(availMakali!.units, availMakali!.remainderKes, makaliPrice, p)} · KES{' '}
+                              {makaliPrice.toLocaleString()}/{volLabel || 'unit'}
+                            </>
+                          ) : (
+                            <>
+                              Open {open} · {added >= 0 ? `+${added}` : added} · Avail {available} · KES{' '}
+                              {rate.toLocaleString()}
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -517,7 +542,13 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                             sold > 0 ? 'text-brand-strong' : 'text-muted'
                           }`}
                         >
-                          {sold > 0 ? `Sold ${sold}` : '0 sold'}
+                          {isMakali
+                            ? makaliCalc!.sold.totalKes > 0
+                              ? `Sold ${formatMakali(makaliCalc!.sold.units, makaliCalc!.sold.remainderKes, makaliPrice, p)}`
+                              : '0 sold'
+                            : sold > 0
+                            ? `Sold ${sold}`
+                            : '0 sold'}
                         </div>
                         <div className="text-[11px] font-mono text-muted tabular-nums">
                           KES {revenue.toLocaleString()}
@@ -526,94 +557,80 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                     </div>
 
                     {/* Measured Inputs or Touch Stepper */}
-                    {p.measurementMode === 'MAKALI' ? (
-                      <div className="grid grid-cols-2 gap-2 sm:pl-5.5 pt-1">
-                        <div>
-                          <label className="text-[10px] font-mono uppercase text-muted">Whole Units</label>
-                          <input
-                            type="number"
-                            step="any"
-                            inputMode="decimal"
-                            min="0"
-                            value={localInputs[`${p.id}_units`] !== undefined ? localInputs[`${p.id}_units`] : String(ssi?.closingUnits ?? Math.floor(closing))}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_units`]: val }));
-                            }}
-                            onBlur={() => {
-                              const u = parseFloat(localInputs[`${p.id}_units`] ?? String(ssi?.closingUnits ?? Math.floor(closing))) || 0;
-                              const r = ssi?.closingValueRemainder || 0;
-                              setMakaliClosing(p, u, r);
-                            }}
-                            className="w-full min-h-[42px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
-                            placeholder="Units"
-                          />
+                    {isMakali ? (
+                      <div className="space-y-1.5 sm:pl-5.5 pt-1">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] font-mono uppercase text-muted">
+                              {isMuratinaProduct(p)
+                                ? volLabel ? `Full Containers (${volLabel})` : 'Full Containers'
+                                : 'Full Units'}
+                            </label>
+                            <input
+                              type="number"
+                              step="1"
+                              inputMode="numeric"
+                              min="0"
+                              value={
+                                rawUnitsStr !== undefined
+                                  ? rawUnitsStr
+                                  : String(closeMakali!.units)
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const u = Math.max(0, Math.floor(parseFloat(val) || 0));
+                                const r =
+                                  rawRemStr !== undefined
+                                    ? Math.max(0, Math.round(parseFloat(rawRemStr) || 0))
+                                    : closeMakali!.remainderKes;
+                                setLocalInputs((prev) => ({ ...prev, [`${p.id}_units`]: val }));
+                                setMakaliClosing(p, u, r);
+                              }}
+                              onBlur={() => {
+                                setLocalInputs((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[`${p.id}_units`];
+                                  return copy;
+                                });
+                              }}
+                              className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-mono uppercase text-muted">Extra Value (sh)</label>
+                            <input
+                              type="number"
+                              step="1"
+                              inputMode="numeric"
+                              min="0"
+                              value={
+                                rawRemStr !== undefined
+                                  ? rawRemStr
+                                  : String(closeMakali!.remainderKes)
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const u =
+                                  rawUnitsStr !== undefined
+                                    ? Math.max(0, Math.floor(parseFloat(rawUnitsStr) || 0))
+                                    : closeMakali!.units;
+                                const r = Math.max(0, Math.round(parseFloat(val) || 0));
+                                setLocalInputs((prev) => ({ ...prev, [`${p.id}_rem`]: val }));
+                                setMakaliClosing(p, u, r);
+                              }}
+                              onBlur={() => {
+                                setLocalInputs((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[`${p.id}_rem`];
+                                  return copy;
+                                });
+                              }}
+                              className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
+                            />
+                          </div>
                         </div>
-                        <div>
-                          <label className="text-[10px] font-mono uppercase text-muted">Extra Value (sh)</label>
-                          <input
-                            type="number"
-                            step="any"
-                            inputMode="decimal"
-                            min="0"
-                            value={localInputs[`${p.id}_rem`] !== undefined ? localInputs[`${p.id}_rem`] : String(ssi?.closingValueRemainder ?? 0)}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_rem`]: val }));
-                            }}
-                            onBlur={() => {
-                              const u = ssi?.closingUnits ?? Math.floor(closing);
-                              const r = parseFloat(localInputs[`${p.id}_rem`] ?? String(ssi?.closingValueRemainder ?? 0)) || 0;
-                              setMakaliClosing(p, u, r);
-                            }}
-                            className="w-full min-h-[42px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
-                            placeholder="sh"
-                          />
-                        </div>
-                      </div>
-                    ) : p.measurementMode === 'MURATINA' ? (
-                      <div className="grid grid-cols-2 gap-2 sm:pl-5.5 pt-1">
-                        <div>
-                          <label className="text-[10px] font-mono uppercase text-muted">Remaining Litres (L)</label>
-                          <input
-                            type="number"
-                            step="any"
-                            inputMode="decimal"
-                            min="0"
-                            value={localInputs[`${p.id}_litres`] !== undefined ? localInputs[`${p.id}_litres`] : String(ssi?.closingLitres ?? '')}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_litres`]: val }));
-                            }}
-                            onBlur={() => {
-                              const l = parseFloat(localInputs[`${p.id}_litres`] ?? String(ssi?.closingLitres ?? '')) || 0;
-                              const r = ssi?.closingValueRemainder || 0;
-                              setMuratinaClosing(p, l, r);
-                            }}
-                            className="w-full min-h-[42px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
-                            placeholder="Litres"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-mono uppercase text-muted">Or Value (sh)</label>
-                          <input
-                            type="number"
-                            step="any"
-                            inputMode="decimal"
-                            min="0"
-                            value={localInputs[`${p.id}_rem`] !== undefined ? localInputs[`${p.id}_rem`] : String(ssi?.closingValueRemainder ?? '')}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_rem`]: val }));
-                            }}
-                            onBlur={() => {
-                              const l = ssi?.closingLitres || 0;
-                              const r = parseFloat(localInputs[`${p.id}_rem`] ?? String(ssi?.closingValueRemainder ?? '')) || 0;
-                              setMuratinaClosing(p, l, r);
-                            }}
-                            className="w-full min-h-[42px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
-                            placeholder="sh (e.g. 300)"
-                          />
+                        <div className="text-[11px] font-mono text-muted tabular-nums">
+                          Left: {formatMakaliWithCash(closeMakali!.units, closeMakali!.remainderKes, makaliPrice, p)}
                         </div>
                       </div>
                     ) : p.measurementMode === 'KEG' ? (
@@ -645,7 +662,6 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                             setKegClosing(p, gross);
                           }}
                           className="w-full min-h-[42px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
-                          placeholder="Gross kg"
                         />
                       </div>
                     ) : (
@@ -714,12 +730,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
         /* FINAL STEP: DRAWER MONEY & HANDOVER SIGN-OFF */
         <div className="space-y-4">
           <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-4">
-            <div>
-              <h3 className="text-base font-bold text-content">Count Cash & M-Pesa Drawer</h3>
-              <p className="text-xs text-muted mt-0.5">
-                Enter what is physically left in the coins tray, cash notes box, and M-Pesa till.
-              </p>
-            </div>
+            <h3 className="text-base font-bold text-content">Cash & M-Pesa</h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="bg-ink-soft border border-line rounded-xl p-3.5 space-y-1.5">
@@ -734,7 +745,6 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   min="0"
                   value={closingCoinsStr}
                   onChange={(e) => setClosingCoinsStr(e.target.value)}
-                  placeholder="0"
                   className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
                 />
               </div>
@@ -751,7 +761,6 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   min="0"
                   value={closingCashStr}
                   onChange={(e) => setClosingCashStr(e.target.value)}
-                  placeholder="0"
                   className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
                 />
               </div>
@@ -768,7 +777,6 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   min="0"
                   value={closingMpesaStr}
                   onChange={(e) => setClosingMpesaStr(e.target.value)}
-                  placeholder="0"
                   className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
                 />
               </div>
@@ -835,14 +843,13 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
-                Handover Notes for Next Attendant & Owner (Optional)
+                Note
               </label>
               <textarea
                 rows={2}
                 value={closingNotes}
                 onChange={(e) => setClosingNotes(e.target.value)}
-                placeholder="e.g. Left 2 cold crates in lower fridge; paid boda KES 200"
-                className="w-full bg-ink-soft border border-line rounded-xl p-3 text-sm text-content placeholder:text-faint focus:outline-none focus:border-brand"
+                className="w-full bg-ink-soft border border-line rounded-xl p-3 text-sm text-content focus:outline-none focus:border-brand"
               />
             </div>
           </div>

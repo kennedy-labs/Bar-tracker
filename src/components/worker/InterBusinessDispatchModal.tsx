@@ -107,11 +107,8 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  </div>
  <div className="min-w-0">
  <h2 className="text-base font-bold text-white tracking-tight truncate">
- Transfer Stock to Partner Bar
+ Transfer Stock
  </h2>
- <p className="text-xs text-slate-400 truncate">
- Transfer drinks directly to a neighboring business
- </p>
  </div>
  </div>
  <button
@@ -155,7 +152,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  ) : (
  <div className="space-y-2">
  <p className="text-slate-400 text-[11px]">
- No partner bars linked yet. Enter their 6-digit Bar Connect Code or phone number:
+ Partner code or phone
  </p>
  <input
  type="text"
@@ -250,18 +247,15 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
      <span>KES {selectedProduct.sellingPrice.toLocaleString()}</span>
    </div>
    <div className="flex items-center justify-between text-amber-300 text-sm font-bold pt-1 border-t border-amber-900/40">
-     <span>Total Value to Transfer:</span>
+     <span>Total:</span>
      <span>KES {totalTransferValue.toLocaleString()}</span>
    </div>
-   <p className="text-[10px] text-slate-400 font-sans pt-0.5">
-     💡 <strong>Automatic Accounting:</strong> Once accepted by the partner, this stock value (KES {totalTransferValue.toLocaleString()}) is removed from your bar and added to the receiving bar's ledger.
-   </p>
  </div>
 
  {/* 5. Optional Note */}
  <div>
  <label className="block text-slate-400 text-[11px] mb-1">
- Remark / Note (Optional)
+ Note
  </label>
  <input
  type="text"

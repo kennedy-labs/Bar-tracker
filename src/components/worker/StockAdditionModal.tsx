@@ -81,7 +81,6 @@ export const StockAdditionModal: React.FC<StockAdditionModalProps> = ({
  step="any"
  min="0.1"
  required
- placeholder="e.g. 9.5 for half bottle"
  value={quantity}
  onChange={(e) => setQuantity(e.target.value)}
  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2.5 text-lg font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
@@ -122,7 +121,7 @@ export const StockAdditionModal: React.FC<StockAdditionModalProps> = ({
 
  <div>
  <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
- Receipt / Delivery Note (Optional)
+ Note
  </label>
  <input
  type="text"

@@ -43,9 +43,18 @@ export const LoanModal: React.FC<LoanModalProps> = ({ isOpen, onClose }) => {
         
         {/* Add Loan Form */}
         <div className="space-y-3 bg-[#0E1420] p-4 rounded-2xl border border-slate-800">
-          <input type="text" placeholder="Name" value={name} onChange={e => setName(e.target.value)} className="w-full min-h-[42px] bg-[#151D2C] p-2.5 rounded-xl text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500 border border-slate-700" />
-          <input type="number" inputMode="decimal" placeholder="Amount (KES)" value={amount} onChange={e => setAmount(e.target.value)} className="w-full min-h-[42px] bg-[#151D2C] p-2.5 rounded-xl text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500 border border-slate-700" />
-          <input type="text" placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} className="w-full min-h-[42px] bg-[#151D2C] p-2.5 rounded-xl text-white text-base sm:text-xs focus:outline-none focus:border-emerald-500 border border-slate-700" />
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1">Name</label>
+            <input type="text" value={name} onChange={e => setName(e.target.value)} className="w-full min-h-[42px] bg-[#151D2C] p-2.5 rounded-xl text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500 border border-slate-700" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1">Amount (KES)</label>
+            <input type="number" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} className="w-full min-h-[42px] bg-[#151D2C] p-2.5 rounded-xl text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500 border border-slate-700" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1">Note</label>
+            <input type="text" value={note} onChange={e => setNote(e.target.value)} className="w-full min-h-[42px] bg-[#151D2C] p-2.5 rounded-xl text-white text-base sm:text-xs focus:outline-none focus:border-emerald-500 border border-slate-700" />
+          </div>
           <button onClick={handleAdd} className="w-full min-h-[44px] bg-emerald-600 hover:bg-emerald-500 py-2.5 rounded-xl font-bold text-white flex items-center justify-center gap-2 text-sm cursor-pointer transition-all active:scale-95">
             <Plus className="w-4 h-4"/> Add Loan
           </button>

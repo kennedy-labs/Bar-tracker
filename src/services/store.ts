@@ -23,6 +23,18 @@ import {
   ProductCategory,
   ProductUnit,
 } from '../types';
+import {
+  isUnitPlusCashProduct,
+  getMakaliUnitPrice,
+  normalizeMakali,
+  kesToMakali,
+  decimalToMakali,
+  resolveAvailableMakali,
+  resolveClosingMakali,
+  calculateMakaliSold,
+  formatMakali,
+  makaliToCompatNumber,
+} from '../utils/makali';
 import { authService } from './auth';
 import { db, handleFirestoreError, OperationType, firestoreReachablePromise } from './firebase';
 import {
@@ -98,8 +110,12 @@ class StoreService {
   private firestoreListenersInitialized: boolean = false;
   private activeTenantUnsubscribers: (() => void)[] = [];
   private currentListeningBizId: string | null = null;
+  private isHydratingFromCloud: boolean = false;
+  private lastRelayFetchAt: number = 0;
+  private cloudSource: 'none' | 'firestore_live' | 'firestore_relay' = 'none';
+  private hydratePromise: Promise<boolean> | null = null;
 
-  // Step 2: Timestamp Invariant & Modification Tracker
+  // Step 2: Timestamp Invariant & Modification Tracker (short echo shield only)
   private localModifications = new Map<string, number>();
   private syncedDocHashes = new Map<string, string>();
   private pendingStorageKeys = new Set<string>();
@@ -116,43 +132,34 @@ class StoreService {
     return this.localModifications.get(id);
   }
 
-  public isLocallyModified(id: string, windowMs = 45000): boolean {
+  public isLocallyModified(id: string, windowMs = 4000): boolean {
     if (!id) return false;
     const modTime = this.localModifications.get(id);
     return !!(modTime && Date.now() - modTime < windowMs);
   }
 
-  // Step 4: Timestamp-Based Conflict Resolution & Field-Level Merge Helper
+  // Last-write-wins timestamp conflict resolution without mutating incoming server docs
   public shouldAcceptCloudChange(localDoc: any, incomingDoc: any): boolean {
     if (!localDoc) return true;
     if (!incomingDoc) return false;
 
-    const docId = incomingDoc.id || localDoc.id;
-    if (docId && this.isLocallyModified(docId, 45000)) {
-      // Protect recent local in-flight edits for 45 seconds against stale cloud echoes
-      // Perform field-level merge: preserve local properties that were modified more recently
-      Object.keys(localDoc).forEach((key) => {
-        if (key !== 'updatedAt' && localDoc[key] !== incomingDoc[key]) {
-          // If local has a non-empty value and incoming is empty/zero, keep local
-          if (localDoc[key] !== undefined && localDoc[key] !== null && (incomingDoc[key] === undefined || incomingDoc[key] === null)) {
-            incomingDoc[key] = localDoc[key];
-          }
-        }
-      });
-      return false;
-    }
-
     const incomingTs =
-      incomingDoc.updatedAt || incomingDoc.createdAt || incomingDoc.closedAt || incomingDoc.openedAt;
+      incomingDoc.updatedAt || incomingDoc.closedAt || incomingDoc.openedAt || incomingDoc.createdAt;
     const localTs =
-      localDoc.updatedAt || localDoc.createdAt || localDoc.closedAt || localDoc.openedAt;
+      localDoc.updatedAt || localDoc.closedAt || localDoc.openedAt || localDoc.createdAt;
 
     if (incomingTs && localTs) {
       const incomingTime = new Date(incomingTs).getTime();
       const localTime = new Date(localTs).getTime();
       if (!isNaN(incomingTime) && !isNaN(localTime)) {
-        return incomingTime >= localTime;
+        if (incomingTime > localTime) return true;
+        if (incomingTime < localTime) return false;
       }
+    }
+
+    const docId = incomingDoc.id || localDoc.id;
+    if (docId && this.isLocallyModified(docId, 4000)) {
+      return false;
     }
 
     return true;
@@ -621,6 +628,86 @@ class StoreService {
     this.queueOfflineOperation(actionType, payload);
   }
 
+  public isCloudHydrating(): boolean {
+    return this.isHydratingFromCloud;
+  }
+
+  public getCloudSource(): 'none' | 'firestore_live' | 'firestore_relay' {
+    return this.cloudSource;
+  }
+
+  private getActiveActorUserId(): string | null {
+    const session = authService.getActiveSession();
+    return session?.userId || null;
+  }
+
+  private async relayWriteToServer(
+    collectionName: string,
+    docId: string,
+    data: unknown,
+    explicitBizId?: string
+  ): Promise<boolean> {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return false;
+    const actorUserId = this.getActiveActorUserId();
+    const bizId = explicitBizId || (data as any)?.businessId || this.getCurrentBusinessId();
+    if (!actorUserId || !bizId) return false;
+    if (collectionName === FIRESTORE_COLLECTIONS.GENERAL_PRODUCTS) return false;
+    try {
+      const resp = await this.raceTimeout(
+        fetch(`/api/tenant/${encodeURIComponent(bizId)}/write`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-actor-user-id': actorUserId,
+          },
+          body: JSON.stringify({
+            collection: collectionName,
+            docId,
+            data,
+            actorUserId,
+          }),
+        }),
+        7000
+      );
+      return Boolean(resp && resp.ok);
+    } catch (e) {
+      console.debug(`Server relay write failed for ${collectionName}/${docId}:`, e);
+      return false;
+    }
+  }
+
+  private async relayDeleteFromServer(
+    collectionName: string,
+    docId: string,
+    explicitBizId?: string
+  ): Promise<boolean> {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return false;
+    const actorUserId = this.getActiveActorUserId();
+    const bizId = explicitBizId || this.getCurrentBusinessId();
+    if (!actorUserId || !bizId) return false;
+    try {
+      const resp = await this.raceTimeout(
+        fetch(`/api/tenant/${encodeURIComponent(bizId)}/delete`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-actor-user-id': actorUserId,
+          },
+          body: JSON.stringify({
+            collection: collectionName,
+            docId,
+            actorUserId,
+          }),
+        }),
+        7000
+      );
+      return Boolean(resp && resp.ok);
+    } catch (e) {
+      console.debug(`Server relay delete failed for ${collectionName}/${docId}:`, e);
+      return false;
+    }
+  }
+
   public async saveToFirestore(collectionName: string, docId: string, data: unknown): Promise<void> {
     if (!docId || !db) return;
     const cleanId = String(docId).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -640,32 +727,51 @@ class StoreService {
         cleanData.businessId = currentBizId;
       }
     }
-    if (!this.isOnline() || !(await firestoreReachablePromise)) {
+    if (!this.isOnline()) {
       this.queueOfflineOperation(`SAVE_${collectionName}`, { docId: cleanId, data: cleanData });
       return;
     }
-    try {
-      await setDoc(doc(db, collectionName, cleanId), cleanData, { merge: true });
-    } catch (error) {
-      console.warn(`Firestore save error for ${collectionName}/${cleanId}:`, error);
-      this.queueOfflineOperation(`SAVE_${collectionName}`, { docId: cleanId, data: cleanData });
+    const reachable = await firestoreReachablePromise;
+    if (reachable) {
+      try {
+        await setDoc(doc(db, collectionName, cleanId), cleanData, { merge: true });
+        return;
+      } catch (error) {
+        console.warn(`Firestore direct save error for ${collectionName}/${cleanId}, falling back to server relay:`, error);
+      }
     }
+    // Single Source of Truth: persist via server relay when browser Firestore WebChannel is blocked
+    const relayed = await this.relayWriteToServer(collectionName, cleanId, cleanData, cleanData?.businessId);
+    if (relayed) {
+      this.lastSyncTimestamp = new Date().toISOString();
+      return;
+    }
+    this.queueOfflineOperation(`SAVE_${collectionName}`, { docId: cleanId, data: cleanData });
   }
 
   public async deleteFromFirestore(collectionName: string, docId: string): Promise<void> {
     if (!docId || !db) return;
     const cleanId = String(docId).replace(/[^a-zA-Z0-9_-]/g, '_');
     this.syncedDocHashes.delete(`${collectionName}/${cleanId}`);
-    if (!this.isOnline() || !(await firestoreReachablePromise)) {
+    if (!this.isOnline()) {
       this.queueOfflineOperation(`DELETE_${collectionName}`, { docId: cleanId });
       return;
     }
-    try {
-      await deleteDoc(doc(db, collectionName, cleanId));
-    } catch (error) {
-      console.warn(`Firestore delete error for ${collectionName}/${cleanId}:`, error);
-      this.queueOfflineOperation(`DELETE_${collectionName}`, { docId: cleanId });
+    const reachable = await firestoreReachablePromise;
+    if (reachable) {
+      try {
+        await deleteDoc(doc(db, collectionName, cleanId));
+        return;
+      } catch (error) {
+        console.warn(`Firestore direct delete error for ${collectionName}/${cleanId}, falling back to server relay:`, error);
+      }
     }
+    const relayed = await this.relayDeleteFromServer(collectionName, cleanId);
+    if (relayed) {
+      this.lastSyncTimestamp = new Date().toISOString();
+      return;
+    }
+    this.queueOfflineOperation(`DELETE_${collectionName}`, { docId: cleanId });
   }
 
   private syncItemIfChanged(collectionName: string, docId: string, payload: unknown): void {
@@ -793,9 +899,127 @@ class StoreService {
     }
   }
 
-  public rebindTenantListeners(bizId: string): void {
+  public async hydrateTenantFromServerRelay(bizId: string, force = false): Promise<boolean> {
+    if (typeof window === 'undefined' || typeof fetch !== 'function' || !bizId) return false;
+    const actorUserId = this.getActiveActorUserId();
+    if (!actorUserId) return false;
+
+    if (!force && this.hydratePromise && this.currentListeningBizId === bizId) {
+      return this.hydratePromise;
+    }
+    if (!force && this.lastRelayFetchAt > 0 && Date.now() - this.lastRelayFetchAt < 8000 && this.currentListeningBizId === bizId) {
+      return true;
+    }
+
+    const run = (async () => {
+      this.isHydratingFromCloud = true;
+      try {
+        const resp = await this.raceTimeout(
+          fetch(`/api/tenant/${encodeURIComponent(bizId)}/snapshot?actorUserId=${encodeURIComponent(actorUserId)}`, {
+            headers: { 'x-actor-user-id': actorUserId },
+          }),
+          10000
+        );
+        if (!resp || !resp.ok) return false;
+        const data = await resp.json();
+        if (!data?.success) return false;
+
+        // Strictly replace tenant state with the single authoritative Firestore snapshot
+        // so stale localStorage copies never override or diverge between Owner and Attendant.
+        this.isRemoteMutating = true;
+        if (data.business && data.business.id) {
+          this.set(STORAGE_KEYS.BUSINESSES, [data.business], false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.BUSINESSES, [data.business]);
+        }
+        if (Array.isArray(data.users)) {
+          this.set(STORAGE_KEYS.USERS, data.users, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.USERS, data.users);
+        }
+        if (Array.isArray(data.products)) {
+          this.set(STORAGE_KEYS.PRODUCTS, data.products, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.PRODUCTS, data.products);
+        }
+        if (Array.isArray(data.inventory)) {
+          const invMap: Record<string, InventoryItem[]> = { [bizId]: data.inventory };
+          this.set(STORAGE_KEYS.INVENTORY_MAP, invMap, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.INVENTORY_MAP, invMap);
+        }
+        if (Array.isArray(data.shifts)) {
+          const shiftsMap: Record<string, Shift[]> = { [bizId]: data.shifts };
+          this.set(STORAGE_KEYS.SHIFTS_MAP, shiftsMap, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.SHIFTS_MAP, shiftsMap);
+        }
+        if (Array.isArray(data.shiftStockItems)) {
+          this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, data.shiftStockItems, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.SHIFT_STOCK_ITEMS, data.shiftStockItems);
+        }
+        if (Array.isArray(data.stockAdditions)) {
+          this.set(STORAGE_KEYS.STOCK_ADDITIONS, data.stockAdditions, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.STOCK_ADDITIONS, data.stockAdditions);
+        }
+        if (Array.isArray(data.expenses)) {
+          this.set(STORAGE_KEYS.EXPENSES, data.expenses, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.EXPENSES, data.expenses);
+        }
+        if (Array.isArray(data.discrepancies)) {
+          this.set(STORAGE_KEYS.DISCREPANCIES, data.discrepancies, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.DISCREPANCIES, data.discrepancies);
+        }
+        if (Array.isArray(data.events)) {
+          const eventsMap: Record<string, OperationalEvent[]> = { [bizId]: data.events };
+          this.set(STORAGE_KEYS.EVENTS_MAP, eventsMap, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.EVENTS_MAP, eventsMap);
+        }
+        if (Array.isArray(data.mpesaAccounts)) {
+          const mpesaMap: Record<string, MpesaAccount[]> = { [bizId]: data.mpesaAccounts };
+          this.set(STORAGE_KEYS.MPESA_ACCOUNTS_MAP, mpesaMap, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.MPESA_ACCOUNTS_MAP, mpesaMap);
+        }
+        if (Array.isArray(data.interTransfers)) {
+          this.set(STORAGE_KEYS.INTER_TRANSFERS, data.interTransfers, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.INTER_TRANSFERS, data.interTransfers);
+        }
+        if (Array.isArray(data.loans)) {
+          this.set(STORAGE_KEYS.LOANS, data.loans, false);
+          this.seedSyncedHashesForKey(STORAGE_KEYS.LOANS, data.loans);
+        }
+        if (Array.isArray(data.partners)) {
+          this.set(STORAGE_KEYS.PARTNERS, data.partners, false);
+        }
+        this.isRemoteMutating = false;
+
+        this.lastRelayFetchAt = Date.now();
+        this.lastSyncTimestamp = data.fetchedAt || new Date().toISOString();
+        if (this.cloudSource !== 'firestore_live') {
+          this.cloudSource = 'firestore_relay';
+        }
+        this.notifySubscribersOnly();
+        return true;
+      } catch (err) {
+        this.isRemoteMutating = false;
+        console.debug('Server tenant hydration note:', err);
+        return false;
+      } finally {
+        this.isHydratingFromCloud = false;
+        this.hydratePromise = null;
+      }
+    })();
+
+    this.hydratePromise = run;
+    return run;
+  }
+
+  public async refreshFromCloud(force = false): Promise<boolean> {
+    const bizId = this.getCurrentBusinessId();
+    if (!bizId) return false;
+    return this.hydrateTenantFromServerRelay(bizId, force);
+  }
+
+  public rebindTenantListeners(bizId: string, skipInitialRelayHydrate = false): void {
     if (typeof window === 'undefined' || !db || !bizId) return;
-    if (this.currentListeningBizId === bizId && this.activeTenantUnsubscribers.length > 0) return;
+    if (this.currentListeningBizId === bizId && this.activeTenantUnsubscribers.length > 0) {
+      return;
+    }
     this.currentListeningBizId = bizId;
 
     // 1. Unsubscribe prior listeners cleanly
@@ -808,9 +1032,17 @@ class StoreService {
     });
     this.activeTenantUnsubscribers = [];
 
+    // 2. Always hydrate immediately from the authoritative Firestore server relay
+    //    (works even when browser WebChannel is blocked or slow).
+    if (!skipInitialRelayHydrate) {
+      void this.hydrateTenantFromServerRelay(bizId, true);
+    }
+
+    // 3. Also attach live direct Firestore onSnapshot listeners when reachable.
     firestoreReachablePromise
       .then((reachable) => {
         if (!reachable || this.currentListeningBizId !== bizId) return;
+        this.cloudSource = 'firestore_live';
         this.attachTenantSnapshotListeners(bizId);
       })
       .catch(() => {});
@@ -822,7 +1054,6 @@ class StoreService {
     // 2. Attach tenant-scoped query listeners (Strict zero-cross-tenant penetration)
     const tenantCollections = [
       { key: STORAGE_KEYS.PRODUCTS, coll: FIRESTORE_COLLECTIONS.PRODUCTS },
-      { key: STORAGE_KEYS.SHIFT_STOCK_ITEMS, coll: FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS },
       { key: STORAGE_KEYS.STOCK_ADDITIONS, coll: FIRESTORE_COLLECTIONS.STOCK_ADDITIONS },
       { key: STORAGE_KEYS.EXPENSES, coll: FIRESTORE_COLLECTIONS.EXPENSES },
       { key: STORAGE_KEYS.DISCREPANCIES, coll: FIRESTORE_COLLECTIONS.DISCREPANCIES },
@@ -877,7 +1108,7 @@ class StoreService {
                 if (!this.shouldAcceptCloudChange(localDoc, incoming)) {
                   mergedMap.set(localDoc.id, localDoc);
                 }
-              } else if (this.isLocallyModified(localDoc.id, 45000)) {
+              } else if (this.isLocallyModified(localDoc.id, 4000)) {
                 mergedMap.set(localDoc.id, localDoc);
               }
             }
@@ -953,7 +1184,7 @@ class StoreService {
               if (!this.shouldAcceptCloudChange(localItem, incoming)) {
                 mergedMap.set(id, localItem);
               }
-            } else if (this.isLocallyModified(id, 45000)) {
+            } else if (this.isLocallyModified(id, 4000)) {
               mergedMap.set(id, localItem);
             }
           }
@@ -980,12 +1211,16 @@ class StoreService {
     );
     this.activeTenantUnsubscribers.push(unsubInv);
 
-    // Shifts Map for this business with timestamp conflict checks
+    // Shifts Map + active shift-scoped shiftStockItems listener (avoids 500-doc truncation on older bars)
+    let activeSsiUnsub: Unsubscribe | null = null;
+    let listeningShiftId: string | null = null;
     const shiftQ = query(collection(db, FIRESTORE_COLLECTIONS.SHIFTS), where('businessId', '==', bizId));
     const unsubShifts = onSnapshot(
       shiftQ,
       (snapshot) => {
-        const shifts = snapshot.docs.map((d) => d.data() as Shift);
+        const shifts = snapshot.docs
+          .map((d) => d.data() as Shift)
+          .sort((a, b) => new Date(b.openedAt || 0).getTime() - new Date(a.openedAt || 0).getTime());
         shifts.forEach((s) => {
           if (s?.id) {
             const cleanId = String(s.id).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1000,6 +1235,63 @@ class StoreService {
         this.isRemoteMutating = true;
         this.set(STORAGE_KEYS.SHIFTS_MAP, currentMap, false);
         this.isRemoteMutating = false;
+
+        // Bind live listener strictly to the active (or latest) shift's stock items
+        const targetShift =
+          shifts.find((s) => s.status === 'ACTIVE' || s.status === 'OPENING_VERIFICATION') || shifts[0];
+        if (targetShift?.id && targetShift.id !== listeningShiftId) {
+          listeningShiftId = targetShift.id;
+          if (activeSsiUnsub) {
+            try { activeSsiUnsub(); } catch {}
+            activeSsiUnsub = null;
+          }
+          const ssiQ = query(
+            collection(db, FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS),
+            where('shiftId', '==', targetShift.id)
+          );
+          activeSsiUnsub = onSnapshot(
+            ssiQ,
+            (ssiSnap) => {
+              const incomingSSIs = ssiSnap.docs.map((d) => d.data() as ShiftStockItem);
+              const existingLocal = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
+              const otherShiftItems = existingLocal.filter((i) => i && i.shiftId !== targetShift.id);
+              const localForShift = existingLocal.filter((i) => i && i.shiftId === targetShift.id);
+              const merged = new Map<string, ShiftStockItem>();
+              incomingSSIs.forEach((item) => {
+                if (item?.id) merged.set(item.id, item);
+              });
+              localForShift.forEach((localItem) => {
+                if (!localItem?.id) return;
+                const incoming = merged.get(localItem.id);
+                if (incoming) {
+                  if (!this.shouldAcceptCloudChange(localItem, incoming)) {
+                    merged.set(localItem.id, localItem);
+                  }
+                } else if (this.isLocallyModified(localItem.id, 4000)) {
+                  merged.set(localItem.id, localItem);
+                }
+              });
+              const mergedList = Array.from(merged.values());
+              mergedList.forEach((docItem) => {
+                if (docItem?.id) {
+                  const cleanId = String(docItem.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+                  this.syncedDocHashes.set(
+                    `${FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS}/${cleanId}`,
+                    this.computeDocSignature(docItem)
+                  );
+                }
+              });
+              this.isRemoteMutating = true;
+              this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, [...otherShiftItems, ...mergedList], false);
+              this.isRemoteMutating = false;
+              this.notifySubscribersOnly();
+            },
+            (error) => {
+              handleFirestoreError(error, OperationType.GET, FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS);
+            }
+          );
+        }
+
         this.notifySubscribersOnly();
       },
       (error) => {
@@ -1007,6 +1299,12 @@ class StoreService {
       }
     );
     this.activeTenantUnsubscribers.push(unsubShifts);
+    this.activeTenantUnsubscribers.push(() => {
+      if (activeSsiUnsub) {
+        try { activeSsiUnsub(); } catch {}
+        activeSsiUnsub = null;
+      }
+    });
 
     // Events Map for this business
     const eventQ = query(collection(db, FIRESTORE_COLLECTIONS.EVENTS), where('businessId', '==', bizId));
@@ -1088,25 +1386,18 @@ class StoreService {
     if (this.firestoreListenersInitialized || typeof window === 'undefined') return;
     this.firestoreListenersInitialized = true;
 
-    firestoreReachablePromise
-      .then((reachable) => {
-        if (!reachable) return;
-        const session = authService.getActiveSession();
-        const currentBizId = this.getCurrentBusinessId();
-        if (session && session.userId && currentBizId) {
-          this.rebindTenantListeners(currentBizId);
-        }
-      })
-      .catch((err) => {
-        console.warn('initFirestoreSync note:', err);
-      });
+    const session = authService.getActiveSession();
+    const currentBizId = this.getCurrentBusinessId();
+    if (session && session.userId && currentBizId) {
+      this.rebindTenantListeners(currentBizId);
+    }
   }
 
   public async syncWithCloud(): Promise<{ success: boolean; message: string; syncedCount: number }> {
-    if (!this.isOnline() || !(await firestoreReachablePromise)) {
+    if (!this.isOnline()) {
       return {
         success: false,
-        message: 'Device is offline. Changes saved locally in transaction journal.',
+        message: 'Device is offline. Changes saved locally until connection returns.',
         syncedCount: 0,
       };
     }
@@ -1123,23 +1414,51 @@ class StoreService {
     this.notify();
 
     try {
+      const directReachable = await firestoreReachablePromise;
       const queue = this.get<Array<{ id: string; operationName: string; payload: any }>>(STORAGE_KEYS.OFFLINE_QUEUE, []);
       const remainingQueue: Array<{ id: string; operationName: string; payload: any }> = [];
       let successfullySynced = 0;
 
-      // Process any queued offline mutations in FIFO order
+      // Process queued offline mutations in FIFO order (direct Firestore first, then server relay)
       for (const item of queue) {
         try {
           if (item.operationName && item.operationName.startsWith('SAVE_') && item.payload) {
             const coll = item.operationName.replace('SAVE_', '');
             const cleanId = String(item.payload.docId).replace(/[^a-zA-Z0-9_-]/g, '_');
             const data = JSON.parse(JSON.stringify(item.payload.data));
-            await setDoc(doc(db, coll, cleanId), data, { merge: true });
-            successfullySynced++;
+            let ok = false;
+            if (directReachable) {
+              try {
+                await setDoc(doc(db, coll, cleanId), data, { merge: true });
+                ok = true;
+              } catch {
+                ok = false;
+              }
+            }
+            if (!ok) {
+              ok = await this.relayWriteToServer(coll, cleanId, data, data?.businessId);
+            }
+            if (ok) successfullySynced++;
+            else remainingQueue.push(item);
           } else if (item.operationName && item.operationName.startsWith('DELETE_') && item.payload) {
             const coll = item.operationName.replace('DELETE_', '');
             const cleanId = String(item.payload.docId).replace(/[^a-zA-Z0-9_-]/g, '_');
-            await deleteDoc(doc(db, coll, cleanId));
+            let ok = false;
+            if (directReachable) {
+              try {
+                await deleteDoc(doc(db, coll, cleanId));
+                ok = true;
+              } catch {
+                ok = false;
+              }
+            }
+            if (!ok) {
+              ok = await this.relayDeleteFromServer(coll, cleanId);
+            }
+            if (ok) successfullySynced++;
+            else remainingQueue.push(item);
+          } else {
+            // Drop legacy non-doc queue entries (e.g. old 'recordStockAdjustment' leaks)
             successfullySynced++;
           }
         } catch (e) {
@@ -1151,25 +1470,16 @@ class StoreService {
       if (remainingQueue.length !== queue.length) {
         this.set(STORAGE_KEYS.OFFLINE_QUEUE, remainingQueue, false);
       }
-      this.lastSyncTimestamp = new Date().toISOString();
-      this.isCurrentlySyncing = false;
 
-      if (!this.currentListeningBizId) {
+      const bizId = this.getCurrentBusinessId();
+      if (bizId && this.getActiveActorUserId()) {
+        await this.hydrateTenantFromServerRelay(bizId, true);
+      } else if (!this.currentListeningBizId) {
         await this.fetchCoreFirestoreEntities();
       }
 
-      /*
-      if (successfullySynced > 0) {
-        this.addEvent({
-          type: 'SYNC_COMPLETED',
-          title: 'Cloud Persistence Reconciled',
-          description: `Successfully synchronized ${successfullySynced} offline operational transactions with central Firestore cloud.`,
-          actorName: 'Sync Engine',
-          severity: 'SUCCESS',
-        });
-      }
-      */
-
+      this.lastSyncTimestamp = new Date().toISOString();
+      this.isCurrentlySyncing = false;
       this.notify();
       return {
         success: true,
@@ -1192,20 +1502,72 @@ class StoreService {
   }
 
   public clearActiveSessionCache() {
-    // 1. Wipe memory store to stop old data from bleeding into new views
-    this.memoryStore.clear();
+    // 1. Unsubscribe all previous tenant listeners cleanly
+    this.activeTenantUnsubscribers.forEach((unsub) => {
+      try {
+        unsub();
+      } catch {
+        // ignore
+      }
+    });
+    this.activeTenantUnsubscribers = [];
+    this.currentListeningBizId = null;
+    this.lastRelayFetchAt = 0;
+    this.cloudSource = 'none';
+    this.hydratePromise = null;
+    this.localModifications.clear();
+    this.syncedDocHashes.clear();
 
-    // 2. Re-initialize defaults to ensure no undefined crashes
+    // 2. Purge tenant data keys from BOTH memoryStore AND localStorage so the next login
+    //    (e.g. switching between Attendant and Owner) NEVER reads stale cached data.
+    const tenantKeysToClear = [
+      STORAGE_KEYS.CURRENT_BIZ_ID,
+      STORAGE_KEYS.BUSINESSES,
+      STORAGE_KEYS.PARTNERS,
+      STORAGE_KEYS.INTER_TRANSFERS,
+      STORAGE_KEYS.PRODUCTS,
+      STORAGE_KEYS.MPESA_ACCOUNTS,
+      STORAGE_KEYS.MPESA_ACCOUNTS_MAP,
+      STORAGE_KEYS.USERS,
+      STORAGE_KEYS.INVENTORY_MAP,
+      STORAGE_KEYS.SHIFTS_MAP,
+      STORAGE_KEYS.SHIFT_STOCK_ITEMS,
+      STORAGE_KEYS.EXPENSES,
+      STORAGE_KEYS.STOCK_MOVEMENTS,
+      STORAGE_KEYS.STOCK_ADDITIONS,
+      STORAGE_KEYS.DISCREPANCIES,
+      STORAGE_KEYS.EVENTS_MAP,
+      STORAGE_KEYS.MPESA_TXNS,
+      STORAGE_KEYS.LOANS,
+    ];
+    this.pendingStorageKeys.clear();
+    tenantKeysToClear.forEach((k) => {
+      this.memoryStore.delete(k);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.removeItem(k);
+        } catch {
+          // ignore
+        }
+      }
+    });
+
+    // 3. Re-initialize empty defaults cleanly
     this.memoryStore.set(STORAGE_KEYS.BUSINESSES, []);
     this.memoryStore.set(STORAGE_KEYS.USERS, []);
     this.memoryStore.set(STORAGE_KEYS.PRODUCTS, []);
     this.memoryStore.set(STORAGE_KEYS.INVENTORY_MAP, {});
     this.memoryStore.set(STORAGE_KEYS.SHIFTS_MAP, {});
+    this.memoryStore.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
     this.memoryStore.set(STORAGE_KEYS.EXPENSES, []);
     this.memoryStore.set(STORAGE_KEYS.STOCK_ADDITIONS, []);
-
-    // 3. Force re-load from local storage for the clean state
-    this.loadFromStorage();
+    this.memoryStore.set(STORAGE_KEYS.DISCREPANCIES, []);
+    this.memoryStore.set(STORAGE_KEYS.EVENTS_MAP, {});
+    this.memoryStore.set(STORAGE_KEYS.MPESA_ACCOUNTS_MAP, {});
+    this.memoryStore.set(STORAGE_KEYS.INTER_TRANSFERS, []);
+    this.memoryStore.set(STORAGE_KEYS.LOANS, []);
+    this.memoryStore.set(STORAGE_KEYS.PARTNERS, []);
+    this.memoryStore.set(STORAGE_KEYS.CURRENT_BIZ_ID, '');
   }
 
   /**
@@ -1999,11 +2361,45 @@ class StoreService {
   }
 
   /**
-   * Authority Verification: Fetches the Authoritative User record from Firestore
-   * to prevent localStorage Role escalation/tampering.
+   * Authority Verification: Fetches the Authoritative User record from the server relay
+   * or Firestore to prevent localStorage role escalation/tampering.
+   * Returns:
+   *  - User      when verified
+   *  - null      when confirmed missing
+   *  - undefined when verification could not be reached (offline/blocked network)
    */
-  public async verifyAuthoritativeUser(userId: string): Promise<User | null> {
-    if (!db || !userId || !(await firestoreReachablePromise)) return null;
+  public async verifyAuthoritativeUser(userId: string): Promise<User | null | undefined> {
+    if (!userId) return null;
+
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      try {
+        const resp = await this.raceTimeout(
+          fetch(`/api/auth/user/${encodeURIComponent(userId)}`),
+          5000
+        );
+        if (resp && resp.ok) {
+          const data = await resp.json();
+          if (data?.success && data?.user) {
+            const uData = data.user as User;
+            const users = this.getUsers();
+            const idx = users.findIndex((u) => u.id === uData.id);
+            if (idx >= 0) {
+              users[idx] = { ...users[idx], ...uData };
+            } else {
+              users.push(uData);
+            }
+            this.set(STORAGE_KEYS.USERS, users, false);
+            return uData;
+          }
+        } else if (resp && resp.status === 404) {
+          return null;
+        }
+      } catch (e) {
+        console.debug('Server user verification relay unavailable:', e);
+      }
+    }
+
+    if (!db || !(await firestoreReachablePromise)) return undefined;
     try {
       const uDoc = await getDoc(doc(db, FIRESTORE_COLLECTIONS.USERS, userId));
       if (uDoc.exists()) {
@@ -2019,10 +2415,11 @@ class StoreService {
         this.set(STORAGE_KEYS.USERS, users, false);
         return uData;
       }
+      return null;
     } catch (e) {
       console.error('Authoritative user verification failed:', e);
     }
-    return null;
+    return undefined;
   }
 
   public async authenticateUser(usernameInput: string, credentialInput: string, businessNameInput?: string): Promise<User | null> {
@@ -2035,6 +2432,73 @@ class StoreService {
     const lockout = authService.getLockoutStatus(rawInput);
     if (lockout.isLocked) {
       throw new Error('Account temporarily locked due to repeated failed attempts. Please wait ' + lockout.secondsRemaining + ' seconds.');
+    }
+
+    // 0. Prefer same-origin server authentication relay when available
+    // (works reliably even when the preview browser blocks Firestore WebChannel or disables network).
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      try {
+        const resp = await this.raceTimeout(
+          fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              businessName: businessNameInput?.trim() || '',
+              username: rawInput,
+              password: cleanCredential,
+            }),
+          }),
+          6000
+        );
+        if (resp && resp.ok) {
+          const data = await resp.json();
+          if (data?.success && data?.user) {
+            const authUser = data.user as User;
+            if (data.business && data.business.id) {
+              const bizList = this.get<BusinessProfile[]>(STORAGE_KEYS.BUSINESSES, []);
+              const bIdx = bizList.findIndex((b) => b.id === data.business.id);
+              if (bIdx >= 0) bizList[bIdx] = data.business;
+              else bizList.unshift(data.business);
+              this.set(STORAGE_KEYS.BUSINESSES, bizList, false);
+            }
+            const userList = this.get<User[]>(STORAGE_KEYS.USERS, []);
+            const uIdx = userList.findIndex((u) => u.id === authUser.id);
+            if (uIdx >= 0) userList[uIdx] = { ...userList[uIdx], ...authUser };
+            else userList.push(authUser);
+            this.set(STORAGE_KEYS.USERS, userList, false);
+
+            authService.clearFailedAttempts(rawInput);
+            authService.createSession(authUser);
+            if (authUser.businessId) {
+              this.set(STORAGE_KEYS.CURRENT_BIZ_ID, authUser.businessId, false);
+              // Hydrate the single authoritative Firestore snapshot BEFORE rendering dashboard
+              await this.hydrateTenantFromServerRelay(authUser.businessId, true);
+              this.rebindTenantListeners(authUser.businessId, true);
+            }
+            return authUser;
+          }
+        } else if (resp && resp.status === 404) {
+          // Only report BAR_NOT_FOUND if no locally cached business matches (supports offline-created bars)
+          const cleanBizLower = (businessNameInput || '').trim().toLowerCase();
+          const compactBizLower = cleanBizLower.replace(/[^a-z0-9]/g, '');
+          const localBiz = this.get<BusinessProfile[]>(STORAGE_KEYS.BUSINESSES, []).find((b) => {
+            const bName = (b.name || '').trim().toLowerCase();
+            return bName === cleanBizLower || bName.replace(/[^a-z0-9]/g, '') === compactBizLower;
+          });
+          if (!localBiz) {
+            const errData = await resp.json().catch(() => null);
+            throw new Error(
+              errData?.error || 'Bar "' + (businessNameInput || '').trim() + '" not found. Please check spelling.'
+            );
+          }
+        }
+      } catch (e: any) {
+        if (e instanceof Error && e.message.includes('not found. Please check spelling.')) {
+          throw e;
+        }
+        // Relay unavailable (e.g. static deployment or offline) — fall through to local/direct Firestore auth
+        console.debug('Server login relay unavailable, using local/Firestore fallback:', e);
+      }
     }
 
     // 1. Resolve business if businessNameInput is provided
@@ -2169,48 +2633,56 @@ class StoreService {
     const bizOrderMap = new Map<string, number>();
     businesses.forEach((b, index) => bizOrderMap.set(b.id, index));
 
-    let candidates = findCandidates(userPool);
+    const tryAuthenticate = async (list: User[]): Promise<User | null> => {
+      list.sort((a, b) => {
+        const idxA = a.businessId ? (bizOrderMap.get(a.businessId) ?? 999) : 999;
+        const idxB = b.businessId ? (bizOrderMap.get(b.businessId) ?? 999) : 999;
+        return idxA - idxB;
+      });
+      for (const cand of list) {
+        if (await verifyCandidate(cand)) {
+          if (!cand.plainPassword) {
+            cand.plainPassword = cleanCredential;
+            const allUsers = this.getUsers();
+            const idx = allUsers.findIndex((u) => u.id === cand.id);
+            if (idx >= 0) allUsers[idx] = cand;
+            this.set(STORAGE_KEYS.USERS, allUsers);
+          }
+          authService.clearFailedAttempts(rawInput);
+          authService.createSession(cand);
+          if (cand.businessId) {
+            this.setCurrentBusiness(cand.businessId);
+          }
+          return cand;
+        }
+      }
+      return null;
+    };
 
-    if (candidates.length === 0 && db && typeof window !== 'undefined' && (await firestoreReachablePromise)) {
+    const localMatch = await tryAuthenticate(findCandidates(userPool));
+    if (localMatch) return localMatch;
+
+    // Direct Firestore fallback (also refreshes stale local cache if password changed remotely)
+    if (db && typeof window !== 'undefined' && (await firestoreReachablePromise)) {
       try {
         const uQ = targetBizId
-          ? query(collection(db, FIRESTORE_COLLECTIONS.USERS), where('businessId', '==', targetBizId), where('username', '==', rawInput), limit(1))
-          : query(collection(db, FIRESTORE_COLLECTIONS.USERS), where('username', '==', rawInput), limit(1));
+          ? query(collection(db, FIRESTORE_COLLECTIONS.USERS), where('businessId', '==', targetBizId), limit(200))
+          : query(collection(db, FIRESTORE_COLLECTIONS.USERS), where('username', '==', rawInput), limit(20));
         const uSnap = await getDocs(uQ);
         if (!uSnap.empty) {
-          const fetchedUser = uSnap.docs[0].data() as User;
-          if (fetchedUser && !userPool.some((u) => u.id === fetchedUser.id)) {
-            userPool.push(fetchedUser);
-            this.set(STORAGE_KEYS.USERS, userPool, false);
-            candidates = [fetchedUser];
-          }
+          const remoteUsers = uSnap.docs.map((d) => d.data() as User);
+          const merged = [...userPool];
+          remoteUsers.forEach((ru) => {
+            const idx = merged.findIndex((u) => u.id === ru.id);
+            if (idx >= 0) merged[idx] = ru;
+            else merged.push(ru);
+          });
+          this.set(STORAGE_KEYS.USERS, merged, false);
+          const remoteMatch = await tryAuthenticate(findCandidates(remoteUsers));
+          if (remoteMatch) return remoteMatch;
         }
       } catch (e) {
         console.debug('Firestore user lookup error:', e);
-      }
-    }
-
-    candidates.sort((a, b) => {
-      const idxA = a.businessId ? (bizOrderMap.get(a.businessId) ?? 999) : 999;
-      const idxB = b.businessId ? (bizOrderMap.get(b.businessId) ?? 999) : 999;
-      return idxA - idxB;
-    });
-
-    for (const cand of candidates) {
-      if (await verifyCandidate(cand)) {
-        if (!cand.plainPassword) {
-          cand.plainPassword = cleanCredential;
-          const allUsers = this.getUsers();
-          const idx = allUsers.findIndex((u) => u.id === cand.id);
-          if (idx >= 0) allUsers[idx] = cand;
-          this.set(STORAGE_KEYS.USERS, allUsers);
-        }
-        authService.clearFailedAttempts(rawInput);
-        authService.createSession(cand);
-        if (cand.businessId) {
-          this.setCurrentBusiness(cand.businessId);
-        }
-        return cand;
       }
     }
 
@@ -2656,6 +3128,105 @@ class StoreService {
     return deduped;
   }
 
+  /**
+   * Single Source of Truth stock selector shared by BOTH Owner and Attendant views.
+   * Rule:
+   *  - If an active shift exists and tracks this product, the active shift's live stock
+   *    (closing count if entered, else opening + additions + transfersIn - transfersOut - damages + ownerAdjustments)
+   *    is authoritative for EVERYONE (Owner Catalog, Low Stock Alerts, Counter, Shift Audit).
+   *  - Otherwise, falls back to the persisted inventory document.
+   */
+  public getCanonicalStockMap(): Map<string, InventoryItem & { source: 'ACTIVE_SHIFT' | 'INVENTORY'; shiftId?: string; shiftNumber?: string }> {
+    const bizId = this.getCurrentBusinessId();
+    const products = this.getProducts(true);
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    const rawInv = this.getInventory();
+    const rawInvMap = new Map(rawInv.map((i) => [i.productId, i]));
+
+    const activeShift = this.getActiveShift();
+    const activeSSIs = activeShift ? this.getShiftStockItems(activeShift.id) : [];
+    const ssiMap = new Map(activeSSIs.map((s) => [s.productId, s]));
+
+    const result = new Map<string, InventoryItem & { source: 'ACTIVE_SHIFT' | 'INVENTORY'; shiftId?: string; shiftNumber?: string }>();
+    const allProductIds = new Set<string>([
+      ...products.map((p) => p.id),
+      ...rawInv.map((i) => i.productId),
+      ...activeSSIs.map((s) => s.productId),
+    ]);
+
+    allProductIds.forEach((productId) => {
+      const prod = productMap.get(productId);
+      const baseInv = rawInvMap.get(productId);
+      const ssi = ssiMap.get(productId);
+
+      if (activeShift && ssi) {
+        if (prod && isUnitPlusCashProduct(prod)) {
+          const price = getMakaliUnitPrice(prod, ssi.sellingPrice);
+          const hasClosing =
+            ssi.closingUnits !== undefined ||
+            ssi.closingValueRemainder !== undefined ||
+            ssi.closingPhysicalCount !== undefined;
+          const m = hasClosing
+            ? resolveClosingMakali(ssi, prod)
+            : resolveAvailableMakali(ssi, prod);
+          result.set(productId, {
+            id: baseInv?.id || `inv-${bizId}-${productId}`,
+            productId,
+            quantityOnHand: makaliToCompatNumber(m.totalKes, price),
+            unitsOnHand: m.units,
+            valueRemainder: m.remainderKes,
+            updatedAt: (ssi as any).updatedAt || activeShift.updatedAt || activeShift.openedAt,
+            source: 'ACTIVE_SHIFT',
+            shiftId: activeShift.id,
+            shiftNumber: activeShift.shiftNumber,
+          });
+          return;
+        }
+
+        const hasClosing = ssi.closingPhysicalCount !== undefined && ssi.closingPhysicalCount !== null;
+        const available =
+          Number(ssi.openingPhysicalCount || 0) +
+          Number(ssi.additions || 0) +
+          Number(ssi.transfersIn || 0) -
+          Number(ssi.transfersOut || 0) -
+          Number(ssi.damages || 0) +
+          Number(ssi.ownerAdjustments || 0);
+        const qty = hasClosing ? Number(ssi.closingPhysicalCount) : Math.max(0, available);
+        result.set(productId, {
+          id: baseInv?.id || `inv-${bizId}-${productId}`,
+          productId,
+          quantityOnHand: Math.round(qty * 100) / 100,
+          updatedAt: (ssi as any).updatedAt || activeShift.updatedAt || activeShift.openedAt,
+          source: 'ACTIVE_SHIFT',
+          shiftId: activeShift.id,
+          shiftNumber: activeShift.shiftNumber,
+        });
+        return;
+      }
+
+      if (baseInv) {
+        result.set(productId, {
+          ...baseInv,
+          source: 'INVENTORY',
+        });
+      } else {
+        result.set(productId, {
+          id: `inv-${bizId}-${productId}`,
+          productId,
+          quantityOnHand: 0,
+          updatedAt: '',
+          source: 'INVENTORY',
+        });
+      }
+    });
+
+    return result;
+  }
+
+  public getCanonicalInventory(): InventoryItem[] {
+    return Array.from(this.getCanonicalStockMap().values());
+  }
+
   private saveCurrentInventory(inv: InventoryItem[]) {
     const bizId = this.getCurrentBusinessId();
     const inventoryMap = this.get<Record<string, InventoryItem[]>>(STORAGE_KEYS.INVENTORY_MAP, {});
@@ -2882,7 +3453,32 @@ class StoreService {
     }
 
     const available = Number(ssi.openingPhysicalCount || 0) + Number(ssi.additions || 0) + Number(ssi.transfersIn || 0) - Number(ssi.transfersOut || 0) - Number(ssi.damages || 0) + Number(ssi.ownerAdjustments || 0);
-    if (ssi.closingPhysicalCount !== undefined) {
+    const isMakali = isUnitPlusCashProduct(product);
+    const makaliPrice = getMakaliUnitPrice(product, ssi.sellingPrice);
+    let nextInvUnits: number | undefined;
+    let nextInvRem: number | undefined;
+
+    if (isMakali) {
+      const availMakali = resolveAvailableMakali(ssi, product);
+      if (ssi.closingUnits !== undefined || ssi.closingValueRemainder !== undefined || ssi.closingPhysicalCount !== undefined) {
+        const closeMakali = resolveClosingMakali(ssi, product);
+        const { sold } = calculateMakaliSold(availMakali, closeMakali, makaliPrice);
+        ssi.closingUnits = closeMakali.units;
+        ssi.closingValueRemainder = closeMakali.remainderKes;
+        ssi.closingPhysicalCount = makaliToCompatNumber(closeMakali.totalKes, makaliPrice);
+        ssi.expectedClosingValue = availMakali.totalKes;
+        ssi.soldUnits = sold.units;
+        ssi.soldValueRemainder = sold.remainderKes;
+        ssi.expectedSalesValue = sold.totalKes;
+        ssi.recordedSales = makaliPrice > 0 ? Math.round((sold.totalKes / makaliPrice) * 10000) / 10000 : 0;
+        nextInvUnits = closeMakali.units;
+        nextInvRem = closeMakali.remainderKes;
+      } else {
+        ssi.recordedSales = 0;
+        nextInvUnits = availMakali.units;
+        nextInvRem = availMakali.remainderKes;
+      }
+    } else if (ssi.closingPhysicalCount !== undefined) {
       ssi.recordedSales = Math.round(Math.max(0, available - ssi.closingPhysicalCount) * 100) / 100;
     } else {
       ssi.recordedSales = 0;
@@ -2903,6 +3499,10 @@ class StoreService {
     const inv = currentInventory.find((i) => i.productId === params.productId);
     if (inv) {
       inv.quantityOnHand = ssi.closingPhysicalCount !== undefined ? ssi.closingPhysicalCount : available;
+      if (isMakali) {
+        inv.unitsOnHand = nextInvUnits;
+        inv.valueRemainder = nextInvRem;
+      }
       inv.updatedAt = nowIso;
       const invId = inv.id || `inv-${currentBizId}-${inv.productId}`;
       inv.id = invId;
@@ -2995,7 +3595,23 @@ class StoreService {
         Number(ssi.damages || 0) +
         Number(ssi.ownerAdjustments || 0);
 
-      ssi.recordedSales = Math.round(Math.max(0, available - validClosing) * 100) / 100;
+      const isMakali = isUnitPlusCashProduct(product);
+      const makaliPrice = getMakaliUnitPrice(product, ssi.sellingPrice);
+      if (isMakali) {
+        const availMakali = resolveAvailableMakali(ssi, product);
+        const closeMakali = decimalToMakali(validClosing, makaliPrice);
+        const { sold } = calculateMakaliSold(availMakali, closeMakali, makaliPrice);
+        ssi.closingUnits = closeMakali.units;
+        ssi.closingValueRemainder = closeMakali.remainderKes;
+        ssi.closingPhysicalCount = makaliToCompatNumber(closeMakali.totalKes, makaliPrice);
+        ssi.soldUnits = sold.units;
+        ssi.soldValueRemainder = sold.remainderKes;
+        ssi.expectedClosingValue = availMakali.totalKes;
+        ssi.expectedSalesValue = sold.totalKes;
+        ssi.recordedSales = makaliPrice > 0 ? Math.round((sold.totalKes / makaliPrice) * 10000) / 10000 : 0;
+      } else {
+        ssi.recordedSales = Math.round(Math.max(0, available - validClosing) * 100) / 100;
+      }
       (ssi as any).updatedAt = nowIso;
       if (currentBizId && !ssi.businessId) {
         ssi.businessId = currentBizId;
@@ -3004,7 +3620,11 @@ class StoreService {
       updatedSSIs.push(ssi);
 
       if (inv) {
-        inv.quantityOnHand = validClosing;
+        inv.quantityOnHand = ssi.closingPhysicalCount ?? validClosing;
+        if (isMakali) {
+          inv.unitsOnHand = ssi.closingUnits;
+          inv.valueRemainder = ssi.closingValueRemainder;
+        }
         inv.updatedAt = nowIso;
         const invId = inv.id || `inv-${currentBizId}-${inv.productId}`;
         inv.id = invId;
@@ -3122,6 +3742,7 @@ class StoreService {
     openingCashFloat: number;
     openingMpesaBalance: number;
     physicalCounts: Record<string, number>;
+    measuredCounts?: Record<string, { units: number; remainderKes: number }>;
     inconsistencyNote?: string;
   }): Shift {
     this.queueOfflineOperation('openShift', params);
@@ -3145,13 +3766,32 @@ class StoreService {
 
     products.forEach((product) => {
       const inv = currentInventory.find((i) => i.productId === product.id);
+      const isMakali = isUnitPlusCashProduct(product);
+      const makaliPrice = getMakaliUnitPrice(product);
       const systemCount = inv ? inv.quantityOnHand : 0;
-      const physicalCount =
-        params.physicalCounts[product.id] !== undefined
-          ? params.physicalCounts[product.id]
-          : systemCount;
+      const sysMakali = isMakali
+        ? (inv && (inv.unitsOnHand !== undefined || inv.valueRemainder !== undefined)
+            ? normalizeMakali(inv.unitsOnHand ?? 0, inv.valueRemainder ?? 0, makaliPrice)
+            : decimalToMakali(systemCount, makaliPrice))
+        : null;
+      const explicitMeasured = isMakali ? params.measuredCounts?.[product.id] : undefined;
+      const physMakali = isMakali
+        ? (explicitMeasured
+            ? normalizeMakali(explicitMeasured.units, explicitMeasured.remainderKes, makaliPrice)
+            : params.physicalCounts[product.id] !== undefined
+            ? decimalToMakali(params.physicalCounts[product.id], makaliPrice)
+            : sysMakali!)
+        : null;
 
-      const diff = physicalCount - systemCount;
+      const physicalCount = isMakali
+        ? makaliToCompatNumber(physMakali!.totalKes, makaliPrice)
+        : (params.physicalCounts[product.id] !== undefined
+            ? params.physicalCounts[product.id]
+            : systemCount);
+
+      const diff = isMakali
+        ? (physMakali!.totalKes - sysMakali!.totalKes)
+        : (physicalCount - systemCount);
       if (diff !== 0) {
         hasOpeningInconsistency = true;
         handoverMismatchCount += 1;
@@ -3159,8 +3799,15 @@ class StoreService {
         const nowIso = new Date().toISOString();
         if (diff < 0) {
           // Shortage: previous attendant held accountable
-          const shortageQty = Math.abs(diff);
-          const moneyVal = Math.round(shortageQty * product.sellingPrice * 100) / 100;
+          const moneyVal = isMakali
+            ? Math.abs(diff)
+            : Math.round(Math.abs(diff) * product.sellingPrice * 100) / 100;
+          const shortageQty = isMakali
+            ? Math.round((Math.abs(diff) / Math.max(1, makaliPrice)) * 100) / 100
+            : Math.abs(diff);
+          const shortageLabel = isMakali
+            ? `${formatMakali(kesToMakali(Math.abs(diff), makaliPrice).units, kesToMakali(Math.abs(diff), makaliPrice).remainderKes, makaliPrice, product)} (KES ${moneyVal.toLocaleString()})`
+            : `${shortageQty} bottle(s)`;
           discrepancies.unshift({
             id: `disc-${Date.now()}-${product.id}`,
             businessId: currentBizId,
@@ -3172,20 +3819,24 @@ class StoreService {
             type: 'STOCK_SHORTAGE',
             itemId: product.id,
             itemName: product.name,
-            expected: systemCount,
-            actual: physicalCount,
-            variance: diff, // negative e.g. -2
+            expected: isMakali ? sysMakali!.totalKes : systemCount,
+            actual: isMakali ? physMakali!.totalKes : physicalCount,
+            variance: isMakali ? diff : diff,
             monetaryValue: moneyVal,
-            severity: shortageQty >= 3 ? 'HIGH' : 'MEDIUM',
+            severity: moneyVal >= product.sellingPrice * 3 ? 'HIGH' : 'MEDIUM',
             status: 'FLAGGED',
-            ownerNotes: `Opening handover shortage: ${shortageQty} bottle(s) fewer than expected left by ${prevAttendant}. Reported by incoming attendant ${params.workerName}.`,
+            ownerNotes: `Opening handover shortage: ${shortageLabel} fewer than expected left by ${prevAttendant}. Reported by incoming attendant ${params.workerName}.`,
             timestamp: nowIso,
             updatedAt: nowIso,
           });
         } else {
           // Surplus: previous attendant credited to balance the scale!
-          const surplusQty = diff;
-          const moneyVal = Math.round(surplusQty * product.sellingPrice * 100) / 100;
+          const moneyVal = isMakali
+            ? diff
+            : Math.round(diff * product.sellingPrice * 100) / 100;
+          const surplusLabel = isMakali
+            ? `${formatMakali(kesToMakali(diff, makaliPrice).units, kesToMakali(diff, makaliPrice).remainderKes, makaliPrice, product)} (KES ${moneyVal.toLocaleString()})`
+            : `${diff} extra bottle(s)`;
           discrepancies.unshift({
             id: `disc-${Date.now()}-${product.id}`,
             businessId: currentBizId,
@@ -3197,13 +3848,13 @@ class StoreService {
             type: 'STOCK_OVERAGE',
             itemId: product.id,
             itemName: product.name,
-            expected: systemCount,
-            actual: physicalCount,
-            variance: diff, // positive e.g. +3
+            expected: isMakali ? sysMakali!.totalKes : systemCount,
+            actual: isMakali ? physMakali!.totalKes : physicalCount,
+            variance: diff,
             monetaryValue: moneyVal,
             severity: 'LOW',
             status: 'RESOLVED',
-            ownerNotes: `Opening handover surplus: +${surplusQty} extra bottle(s) found on shelf left by ${prevAttendant}. Credited to previous attendant to balance their scale fairly.`,
+            ownerNotes: `Opening handover surplus: +${surplusLabel} found on shelf left by ${prevAttendant}. Credited to previous attendant to balance their scale fairly.`,
             timestamp: nowIso,
             updatedAt: nowIso,
           });
@@ -3221,6 +3872,12 @@ class StoreService {
         buyingPrice: product.buyingPrice,
         openingSystemCount: systemCount,
         openingPhysicalCount: physicalCount,
+        ...(isMakali
+          ? {
+              openingUnits: physMakali!.units,
+              openingValueRemainder: physMakali!.remainderKes,
+            }
+          : {}),
         openingVerified: true,
         additions: 0,
         recordedSales: 0,
@@ -3240,21 +3897,34 @@ class StoreService {
         quantity: physicalCount,
         unitPrice: product.sellingPrice,
         timestamp: new Date().toISOString(),
-        note: `Opening physical count verified by ${params.workerName}`,
+        note: isMakali
+          ? `Opening count verified: ${formatMakali(physMakali!.units, physMakali!.remainderKes, makaliPrice, product)} (KES ${physMakali!.totalKes.toLocaleString()}) by ${params.workerName}`
+          : `Opening physical count verified by ${params.workerName}`,
       });
     });
 
     // Update actual inventory to reflect opening physical reality
     shiftStockItems.forEach((ssi) => {
       const existing = currentInventory.find((i) => i.productId === ssi.productId);
+      const isMakali = ssi.openingUnits !== undefined || ssi.openingValueRemainder !== undefined;
       if (existing) {
         existing.quantityOnHand = ssi.openingPhysicalCount;
+        if (isMakali) {
+          existing.unitsOnHand = ssi.openingUnits;
+          existing.valueRemainder = ssi.openingValueRemainder;
+        }
         existing.updatedAt = new Date().toISOString();
       } else {
         currentInventory.push({
           id: `inv-${Date.now()}-${ssi.productId}`,
           productId: ssi.productId,
           quantityOnHand: ssi.openingPhysicalCount,
+          ...(isMakali
+            ? {
+                unitsOnHand: ssi.openingUnits,
+                valueRemainder: ssi.openingValueRemainder,
+              }
+            : {}),
           updatedAt: new Date().toISOString(),
         });
       }
@@ -3360,8 +4030,6 @@ class StoreService {
     source?: string;
     note?: string;
   }): StockAdditionRecord {
-    this.queueOfflineOperation('recordStockAdjustment', params);
-
     const shift = this.getShiftById(params.shiftId);
     if (!shift) throw new Error('Shift not found.');
     const product = this.getProducts().find((p) => p.id === params.productId);
@@ -3398,13 +4066,26 @@ class StoreService {
       throw new Error(`Cannot reduce ${rawQty} ${product.unit.toLowerCase()}s. Current counter stock is only ${currentCounterStock}.`);
     }
 
+    const isMakali = isUnitPlusCashProduct(product);
+    const makaliPrice = getMakaliUnitPrice(product);
     const nowIso = new Date().toISOString();
 
     // Apply to SSI additions
     (ssi as any).updatedAt = nowIso;
     ssi.additions = (ssi.additions || 0) + effectiveQty;
     if (ssi.closingPhysicalCount !== undefined && ssi.closingPhysicalCount !== null) {
-      ssi.closingPhysicalCount = Math.max(0, Number(ssi.closingPhysicalCount) + effectiveQty);
+      if (isMakali) {
+        const curClose = resolveClosingMakali(ssi, product);
+        const nextClose = kesToMakali(
+          Math.max(0, curClose.totalKes + Math.round(effectiveQty * makaliPrice)),
+          makaliPrice
+        );
+        ssi.closingUnits = nextClose.units;
+        ssi.closingValueRemainder = nextClose.remainderKes;
+        ssi.closingPhysicalCount = makaliToCompatNumber(nextClose.totalKes, makaliPrice);
+      } else {
+        ssi.closingPhysicalCount = Math.max(0, Number(ssi.closingPhysicalCount) + effectiveQty);
+      }
     }
     this.recordLocalModification(ssi.id);
     this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs);
@@ -3412,7 +4093,20 @@ class StoreService {
 
     // Apply to bar inventory
     if (invItem) {
-      invItem.quantityOnHand = Math.max(0, invItem.quantityOnHand + effectiveQty);
+      if (isMakali) {
+        const curInv = invItem.unitsOnHand !== undefined || invItem.valueRemainder !== undefined
+          ? normalizeMakali(invItem.unitsOnHand ?? 0, invItem.valueRemainder ?? 0, makaliPrice)
+          : decimalToMakali(invItem.quantityOnHand || 0, makaliPrice);
+        const nextInv = kesToMakali(
+          Math.max(0, curInv.totalKes + Math.round(effectiveQty * makaliPrice)),
+          makaliPrice
+        );
+        invItem.unitsOnHand = nextInv.units;
+        invItem.valueRemainder = nextInv.remainderKes;
+        invItem.quantityOnHand = makaliToCompatNumber(nextInv.totalKes, makaliPrice);
+      } else {
+        invItem.quantityOnHand = Math.max(0, invItem.quantityOnHand + effectiveQty);
+      }
       invItem.updatedAt = nowIso;
       this.saveCurrentInventory(currentInventory);
     }
@@ -3428,7 +4122,15 @@ class StoreService {
       quantity: effectiveQty,
       unitPrice: product.sellingPrice,
       timestamp: nowIso,
-      note: isReduce
+      note: isMakali
+        ? (() => {
+            const d = decimalToMakali(rawQty, makaliPrice);
+            const label = formatMakali(d.units, d.remainderKes, makaliPrice, product);
+            return isReduce
+              ? `Reduced stock: -${label} (KES ${d.totalKes.toLocaleString()}) (${params.reason || 'Returned / Recount'}).`
+              : `Restocked stock: +${label} (KES ${d.totalKes.toLocaleString()}) (${params.source || 'Central Storekeeper'}).`;
+          })()
+        : isReduce
         ? `Reduced stock: -${rawQty} units (${params.reason || 'Returned / Recount'}).`
         : `Restocked stock: +${rawQty} units (${params.source || 'Central Storekeeper'}).`,
     });
@@ -3467,12 +4169,18 @@ class StoreService {
     }
 
     // Report directly to owner in events audit
+    const adjDisplayLabel = isMakali
+      ? (() => {
+          const d = decimalToMakali(rawQty, makaliPrice);
+          return formatMakali(d.units, d.remainderKes, makaliPrice, product);
+        })()
+      : `${rawQty}`;
     this.addEvent({
       type: 'ADDITION_RECORDED',
-      title: isReduce ? `Stock Reduced: -${rawQty} ${product.name}` : `Stock Restock: +${rawQty} ${product.name}`,
+      title: isReduce ? `Stock Reduced: -${adjDisplayLabel} ${product.name}` : `Stock Restock: +${adjDisplayLabel} ${product.name}`,
       description: isReduce
-        ? `${workerName} reduced -${rawQty}x ${product.name} (${params.reason || 'Returned to store'}).`
-        : `${workerName} restocked +${rawQty}x ${product.name}.${params.source ? ` Source: ${params.source}.` : ''}`,
+        ? `${workerName} reduced -${adjDisplayLabel} ${product.name} (${params.reason || 'Returned to store'}).`
+        : `${workerName} restocked +${adjDisplayLabel} ${product.name}.${params.source ? ` Source: ${params.source}.` : ''}`,
       actorName: workerName,
       severity: isReduce ? 'WARNING' : 'INFO',
     });
@@ -3875,65 +4583,76 @@ class StoreService {
 
       let physicalClosing = availableStock;
       let calculatedSold = 0;
+      let overageCount = 0;
+      let discrepancyValue = 0;
+      let itemRevenue = 0;
+      let makaliExtras: Partial<ShiftStockItem> = {};
 
-      if (mode === 'MAKALI') {
-        const pricePerUnit = prod?.pricePerUnit || prod?.sellingPrice || 1;
-        const cUnits = item.closingUnits ?? (params.closingPhysicalCounts[item.productId] !== undefined ? Math.floor(params.closingPhysicalCounts[item.productId]) : undefined);
-        const cRem = item.closingValueRemainder ?? 0;
-        if (cUnits !== undefined) {
-          physicalClosing = Math.max(0, cUnits + (cRem / pricePerUnit));
-        } else if (params.closingPhysicalCounts[item.productId] !== undefined) {
-          physicalClosing = params.closingPhysicalCounts[item.productId];
+      if (mode === 'MAKALI' || mode === 'MURATINA') {
+        const pricePerUnit = getMakaliUnitPrice(prod, item.sellingPrice);
+        const availMakali = resolveAvailableMakali(item, prod);
+        const closeMakali = resolveClosingMakali(item, prod, params.closingPhysicalCounts[item.productId]);
+        const { sold, overage, soldExactRatio } = calculateMakaliSold(availMakali, closeMakali, pricePerUnit);
+
+        physicalClosing = makaliToCompatNumber(closeMakali.totalKes, pricePerUnit);
+        calculatedSold = pricePerUnit > 0 ? Math.round(soldExactRatio * 10000) / 10000 : 0;
+        itemRevenue = sold.totalKes; // Exact integer KES — zero decimal rounding drift!
+        overageCount = pricePerUnit > 0 ? Math.round((overage.totalKes / pricePerUnit) * 10000) / 10000 : 0;
+        discrepancyValue = overage.totalKes;
+        makaliExtras = {
+          closingUnits: closeMakali.units,
+          closingValueRemainder: closeMakali.remainderKes,
+          soldUnits: sold.units,
+          soldValueRemainder: sold.remainderKes,
+          expectedClosingValue: availMakali.totalKes,
+          expectedSalesValue: sold.totalKes,
+        };
+
+        expectedSalesRevenue += itemRevenue;
+        const unitCost = item.buyingPrice ?? prod?.buyingPrice;
+        if (unitCost !== undefined && unitCost > 0) {
+          estimatedCogs += Math.round(soldExactRatio * unitCost * 100) / 100;
+          costedRevenue += itemRevenue;
         }
-        calculatedSold = Math.round(Math.max(0, availableStock - physicalClosing) * 100) / 100;
-      } else if (mode === 'MURATINA') {
-        const volTotal = prod?.volumeTotal || 10;
-        const pricePerUnit = prod?.pricePerUnit || prod?.sellingPrice || 1;
-        const unitPricePerLitre = pricePerUnit / volTotal;
-        let effLitres = item.closingLitres;
-        if ((effLitres === undefined || effLitres === 0) && item.closingValueRemainder !== undefined && item.closingValueRemainder > 0 && unitPricePerLitre > 0) {
-          effLitres = item.closingValueRemainder / unitPricePerLitre;
-        }
-        if (effLitres !== undefined && effLitres > 0) {
-          physicalClosing = Math.max(0, effLitres / volTotal);
-        } else if (params.closingPhysicalCounts[item.productId] !== undefined) {
-          physicalClosing = params.closingPhysicalCounts[item.productId];
-        }
-        calculatedSold = Math.round(Math.max(0, availableStock - physicalClosing) * 100) / 100;
-      } else if (mode === 'KEG') {
-        const fullWt = prod?.fullWeightKg || 60;
-        const emptyWt = prod?.emptyWeightKg || 12;
-        const netPerTank = Math.max(1, fullWt - emptyWt);
-        const grossKg = item.closingGrossWeightKg ?? (params.closingPhysicalCounts[item.productId] !== undefined ? params.closingPhysicalCounts[item.productId] * netPerTank + emptyWt : undefined);
-        if (grossKg !== undefined) {
-          const netClosingKg = Math.max(0, grossKg - emptyWt);
-          physicalClosing = Math.max(0, netClosingKg / netPerTank);
-        } else {
-          physicalClosing = params.closingPhysicalCounts[item.productId] !== undefined ? params.closingPhysicalCounts[item.productId] : availableStock;
-        }
-        calculatedSold = Math.round(Math.max(0, availableStock - physicalClosing) * 100) / 100;
       } else {
-        physicalClosing =
-          params.closingPhysicalCounts[item.productId] !== undefined
-            ? params.closingPhysicalCounts[item.productId]
-            : availableStock;
-        calculatedSold = Math.round(Math.max(0, availableStock - physicalClosing) * 100) / 100;
+        if (mode === 'KEG') {
+          const fullWt = prod?.fullWeightKg || 60;
+          const emptyWt = prod?.emptyWeightKg || 12;
+          const netPerTank = Math.max(1, fullWt - emptyWt);
+          const grossKg = item.closingGrossWeightKg ?? (params.closingPhysicalCounts[item.productId] !== undefined ? params.closingPhysicalCounts[item.productId] * netPerTank + emptyWt : undefined);
+          if (grossKg !== undefined) {
+            const netClosingKg = Math.max(0, grossKg - emptyWt);
+            physicalClosing = Math.max(0, netClosingKg / netPerTank);
+          } else {
+            physicalClosing = params.closingPhysicalCounts[item.productId] !== undefined ? params.closingPhysicalCounts[item.productId] : availableStock;
+          }
+          calculatedSold = Math.round(Math.max(0, availableStock - physicalClosing) * 100) / 100;
+        } else {
+          physicalClosing =
+            params.closingPhysicalCounts[item.productId] !== undefined
+              ? params.closingPhysicalCounts[item.productId]
+              : availableStock;
+          calculatedSold = Math.round(Math.max(0, availableStock - physicalClosing) * 100) / 100;
+        }
+
+        overageCount = physicalClosing > availableStock ? Math.round((physicalClosing - availableStock) * 100) / 100 : 0;
+        discrepancyValue = Math.round(overageCount * item.sellingPrice * 100) / 100;
+
+        itemRevenue = Math.round(calculatedSold * item.sellingPrice * 100) / 100;
+        expectedSalesRevenue += itemRevenue;
+
+        const unitCost = item.buyingPrice ?? prod?.buyingPrice;
+        if (unitCost !== undefined && unitCost > 0) {
+          estimatedCogs += Math.round(calculatedSold * unitCost * 100) / 100;
+          costedRevenue += itemRevenue;
+        }
       }
-
-      const overageCount = physicalClosing > availableStock ? Math.round((physicalClosing - availableStock) * 100) / 100 : 0;
-      const discrepancyValue = Math.round(overageCount * item.sellingPrice * 100) / 100;
-
-      const itemRevenue = Math.round(calculatedSold * item.sellingPrice * 100) / 100;
-      expectedSalesRevenue += itemRevenue;
 
       const unitCost = item.buyingPrice ?? prod?.buyingPrice;
-      if (unitCost !== undefined && unitCost > 0) {
-        estimatedCogs += Math.round(calculatedSold * unitCost * 100) / 100;
-        costedRevenue += itemRevenue;
-      }
 
       return {
         ...item,
+        ...makaliExtras,
         buyingPrice: unitCost,
         recordedSales: calculatedSold,
         closingPhysicalCount: physicalClosing,
@@ -4036,12 +4755,16 @@ class StoreService {
       ...remainingSSIs,
     ]);
 
-    // Update physical inventory to closing verified counts
+    // Update physical inventory to closing verified counts (carrying exact whole units + sh for Makali)
     const currentInventory = this.getInventory();
     recon.reconciledStockItems.forEach((item) => {
       const inv = currentInventory.find((i) => i.productId === item.productId);
       if (inv && item.closingPhysicalCount !== undefined) {
         inv.quantityOnHand = item.closingPhysicalCount;
+        if (item.closingUnits !== undefined || item.closingValueRemainder !== undefined) {
+          inv.unitsOnHand = item.closingUnits;
+          inv.valueRemainder = item.closingValueRemainder;
+        }
         inv.updatedAt = new Date().toISOString();
       }
     });
@@ -4179,12 +4902,26 @@ class StoreService {
       reason?: string;
       actorName?: string;
       actorRole?: string;
+      units?: number;
+      remainderKes?: number;
     }
   ): boolean {
-    const cleanQty = Math.max(0, Number(newQuantity) || 0);
+    const products = this.getProducts(true);
+    const product = products.find((p) => p.id === productId);
+    const isMakali = isUnitPlusCashProduct(product);
+    const makaliPrice = getMakaliUnitPrice(product);
+    const targetMakali = isMakali
+      ? (options?.units !== undefined || options?.remainderKes !== undefined
+          ? normalizeMakali(options.units ?? 0, options.remainderKes ?? 0, makaliPrice)
+          : decimalToMakali(Math.max(0, Number(newQuantity) || 0), makaliPrice))
+      : null;
+    const cleanQty = isMakali
+      ? makaliToCompatNumber(targetMakali!.totalKes, makaliPrice)
+      : Math.max(0, Number(newQuantity) || 0);
     const inv = this.getInventory();
     const item = inv.find((i) => i.productId === productId);
-    const prevQty = item ? item.quantityOnHand : 0;
+    const canonicalPrev = this.getCanonicalStockMap().get(productId);
+    const prevQty = canonicalPrev ? canonicalPrev.quantityOnHand : (item ? item.quantityOnHand : 0);
     const delta = cleanQty - prevQty;
     const bizId = this.getCurrentBusinessId();
     const mode = options?.mode || (delta > 0 ? 'REAL_RESTOCK' : 'CLERICAL_CORRECTION');
@@ -4203,6 +4940,12 @@ class StoreService {
       id: `inv-${bizId}-${productId}`,
       productId,
       quantityOnHand: cleanQty,
+      ...(isMakali
+        ? {
+            unitsOnHand: targetMakali!.units,
+            valueRemainder: targetMakali!.remainderKes,
+          }
+        : {}),
       updatedAt: new Date().toISOString(),
     };
     this.saveCurrentInventory([...otherInv, updatedItem]);
@@ -4211,8 +4954,6 @@ class StoreService {
     const activeShifts = this.getShifts().filter(
       (s) => s.status === 'ACTIVE' || s.status === 'OPENING_VERIFICATION'
     );
-    const products = this.getProducts(true);
-    const product = products.find((p) => p.id === productId);
     const productName = product ? product.name : 'Drink';
 
     if (product) {
@@ -4227,12 +4968,20 @@ class StoreService {
         if (!ssi) {
           // Product not yet in shift: initialize with cleanQty
           ssi = this.buildShiftStockItem(shift.id, product, cleanQty);
+          if (isMakali) {
+            ssi.openingUnits = targetMakali!.units;
+            ssi.openingValueRemainder = targetMakali!.remainderKes;
+          }
           allSSIs.push(ssi);
           ssiModified = true;
         } else if (shift.status === 'OPENING_VERIFICATION') {
           // Pre-shift verification (before sales commence): updating baseline is valid
           ssi.openingPhysicalCount = cleanQty;
           ssi.openingSystemCount = cleanQty;
+          if (isMakali) {
+            ssi.openingUnits = targetMakali!.units;
+            ssi.openingValueRemainder = targetMakali!.remainderKes;
+          }
           ssi.ownerAdjustments = 0;
           ssiModified = true;
         } else if (mode === 'REAL_RESTOCK') {
@@ -4398,6 +5147,8 @@ class StoreService {
     reorderLevel?: number;
     volumeMl?: number;
     initialStock?: number;
+    initialUnits?: number;
+    initialValueRemainder?: number;
     businessId?: string;
     measurementMode?: import('../types').MeasurementMode;
     pricePerUnit?: number;
@@ -4409,7 +5160,18 @@ class StoreService {
     const products = this.get<Product[]>(STORAGE_KEYS.PRODUCTS, []);
     const cleanSellingPrice = Number(params.sellingPrice) || 0;
     const cleanBuyingPrice = params.buyingPrice !== undefined && Number(params.buyingPrice) > 0 ? Number(params.buyingPrice) : undefined;
-    const initialQty = Number(params.initialStock) || 0;
+    const isMakali = params.measurementMode === 'MAKALI' || params.measurementMode === 'MURATINA';
+    const makaliPrice = isMakali
+      ? Math.max(0, Math.round(Number(params.pricePerUnit || cleanSellingPrice) || 0))
+      : 0;
+    const initialMakali = isMakali
+      ? (params.initialUnits !== undefined || params.initialValueRemainder !== undefined
+          ? normalizeMakali(params.initialUnits ?? 0, params.initialValueRemainder ?? 0, makaliPrice)
+          : decimalToMakali(Number(params.initialStock) || 0, makaliPrice))
+      : null;
+    const initialQty = isMakali
+      ? makaliToCompatNumber(initialMakali!.totalKes, makaliPrice)
+      : (Number(params.initialStock) || 0);
 
     const newProduct: Product = {
       id: `prod-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -4423,8 +5185,11 @@ class StoreService {
       volumeMl: params.volumeMl ? Number(params.volumeMl) : undefined,
       isArchived: false,
       measurementMode: params.measurementMode || 'STANDARD',
-      pricePerUnit: params.pricePerUnit !== undefined ? Number(params.pricePerUnit) : undefined,
-      volumeTotal: params.volumeTotal !== undefined ? Number(params.volumeTotal) : undefined,
+      pricePerUnit: params.pricePerUnit !== undefined ? Number(params.pricePerUnit) : (isMakali ? makaliPrice : undefined),
+      volumeTotal:
+        params.volumeTotal !== undefined && Number.isFinite(Number(params.volumeTotal)) && Number(params.volumeTotal) >= 0
+          ? Number(params.volumeTotal)
+          : undefined,
       fullWeightKg: params.fullWeightKg !== undefined ? Number(params.fullWeightKg) : undefined,
       emptyWeightKg: params.emptyWeightKg !== undefined ? Number(params.emptyWeightKg) : undefined,
     };
@@ -4439,6 +5204,12 @@ class StoreService {
       inv.push({
         productId: newProduct.id,
         quantityOnHand: initialQty,
+        ...(isMakali
+          ? {
+              unitsOnHand: initialMakali!.units,
+              valueRemainder: initialMakali!.remainderKes,
+            }
+          : {}),
         updatedAt: new Date().toISOString(),
       });
       this.saveCurrentInventory(inv);
@@ -4458,6 +5229,7 @@ class StoreService {
         buyingPrice: newProduct.buyingPrice,
         openingSystemCount: 0,
         openingPhysicalCount: 0,
+        ...(isMakali ? { openingUnits: 0, openingValueRemainder: 0 } : {}),
         openingVerified: true,
         additions: initialQty,
         recordedSales: 0,
@@ -4469,10 +5241,14 @@ class StoreService {
       this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs);
     }
 
+    const stockLabel = isMakali
+      ? `${formatMakali(initialMakali!.units, initialMakali!.remainderKes, makaliPrice, newProduct)} (KES ${initialMakali!.totalKes.toLocaleString()})`
+      : `${initialQty} ${(newProduct.unit || 'unit').toLowerCase()}s`;
+
     this.addEvent({
       type: 'INFO',
       title: `Drink Added to Catalog: ${newProduct.name}`,
-      description: `Category: ${newProduct.category} | Sell: KES ${newProduct.sellingPrice} | Stock: ${initialQty} ${newProduct.unit.toLowerCase()}s`,
+      description: `Category: ${newProduct.category} | Sell: KES ${newProduct.sellingPrice} | Stock: ${stockLabel}`,
       actorName: 'Owner Audit Desk',
       severity: 'INFO',
     });
@@ -4968,7 +5744,9 @@ class StoreService {
 
     const products = this.getProducts();
     const productsMap = new Map(products.map((p) => [p.id, p]));
-    const inventoryMap = new Map(this.getInventory().map((i) => [i.productId, i.quantityOnHand]));
+    const inventoryMap = new Map(
+      Array.from(this.getCanonicalStockMap().entries()).map(([pid, entry]) => [pid, entry.quantityOnHand])
+    );
     const shifts = this.getShifts().filter((s) => {
       const ts = new Date(s.closedAt || s.openedAt).getTime();
       return !isNaN(ts) && ts >= cutoff;
@@ -5032,16 +5810,19 @@ class StoreService {
 
   public getLowStockAlerts() {
     const products = this.getProducts();
-    const inventoryMap = new Map(this.getInventory().map((i) => [i.productId, Number(i.quantityOnHand || 0)]));
+    const canonicalMap = this.getCanonicalStockMap();
 
     return products
       .map((product) => {
-        const quantityOnHand = inventoryMap.get(product.id) ?? 0;
+        const entry = canonicalMap.get(product.id);
+        const quantityOnHand = Number(entry?.quantityOnHand ?? 0);
         const reorderLevel = Number(product.reorderLevel ?? 5);
         if (quantityOnHand > reorderLevel) return null;
         return {
           product,
           quantityOnHand,
+          unitsOnHand: entry?.unitsOnHand,
+          valueRemainder: entry?.valueRemainder,
           reorderLevel,
           severity: (quantityOnHand <= 0 ? 'OUT' : 'LOW') as 'OUT' | 'LOW',
         };

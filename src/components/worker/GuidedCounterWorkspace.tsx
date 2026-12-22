@@ -8,6 +8,12 @@ import { GuidedCountWizard } from './GuidedCountWizard';
 import { InterBusinessDispatchModal } from './InterBusinessDispatchModal';
 import { intelligentMatch } from '../../utils/searchMatcher';
 import {
+  isUnitPlusCashProduct,
+  getMakaliUnitPrice,
+  resolveAvailableMakali,
+  formatMakaliWithCash,
+} from '../../utils/makali';
+import {
   CheckCircle2,
   PackagePlus,
   AlertTriangle,
@@ -52,7 +58,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
   const activeShift = store.getActiveShift();
   const activeShiftId = activeShift?.id || '';
   const products = useMemo(() => store.getProducts(), [storeTick]);
-  const inventory = useMemo(() => store.getInventory(), [storeTick]);
+  const inventory = useMemo(() => store.getCanonicalInventory(), [storeTick]);
   const incomingTransfers = useMemo(() => store.getPendingIncomingTransfers(), [storeTick]);
   const partners = useMemo(() => store.getPartners(), [storeTick]);
 
@@ -110,6 +116,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
             openingCashFloat,
             openingMpesaBalance,
             physicalCounts,
+            measuredCounts,
             inconsistencyNote,
           }) => {
             store.openShift({
@@ -119,6 +126,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
               openingCashFloat,
               openingMpesaBalance,
               physicalCounts,
+              measuredCounts,
               inconsistencyNote,
             });
             setIsWizardOpen(false);
@@ -216,8 +224,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
             >
               <PackagePlus className="w-5 h-5 text-emerald-400 shrink-0" />
               <div className="min-w-0">
-                <div className="text-sm font-bold text-content">+/- Add</div>
-                <div className="text-[11px] text-muted">Add or subtract stock</div>
+                <div className="text-sm font-bold text-content">+/- Stock</div>
               </div>
             </button>
 
@@ -231,8 +238,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
             >
               <AlertTriangle className="w-5 h-5 text-warn shrink-0" />
               <div className="min-w-0">
-                <div className="text-sm font-bold text-content">- Breakage / Adjust</div>
-                <div className="text-[11px] text-muted">Broken or returned stock</div>
+                <div className="text-sm font-bold text-content">Breakage</div>
               </div>
             </button>
 
@@ -246,8 +252,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
             >
               <Banknote className="w-5 h-5 text-danger shrink-0" />
               <div className="min-w-0">
-                <div className="text-sm font-bold text-content">- Log Expense</div>
-                <div className="text-[11px] text-muted">Cash paid from drawer</div>
+                <div className="text-sm font-bold text-content">Expense</div>
               </div>
             </button>
           </div>
@@ -263,18 +268,12 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
               <div className="min-w-0">
                 <div className="truncate">
                   {(liveEstimate?.countedCount || 0) > 0
-                    ? `Resume Closing Count (${liveEstimate?.countedCount}/${liveEstimate?.totalProducts})`
-                    : 'Start Closing Count'}
-                </div>
-                <div className="text-[11px] font-semibold opacity-80 sm:hidden">
-                  Guided category-by-category count
+                    ? `Resume Close (${liveEstimate?.countedCount}/${liveEstimate?.totalProducts})`
+                    : 'Close Shift'}
                 </div>
               </div>
             </div>
-            <span className="hidden sm:inline text-xs font-mono uppercase tracking-wider shrink-0">
-              Category by Category →
-            </span>
-            <span className="sm:hidden text-xs font-mono font-bold shrink-0">→</span>
+            <span className="text-xs font-mono font-bold shrink-0">→</span>
           </button>
 
           {/* Secondary Tools Row */}
@@ -299,8 +298,8 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Quick find any drink to restock or check shelf count..."
-                className="w-full min-h-[44px] bg-ink-soft border border-line focus:border-brand rounded-xl pl-10 pr-9 text-sm text-content placeholder:text-faint focus:outline-none"
+                aria-label="Search drinks"
+                className="w-full min-h-[44px] bg-ink-soft border border-line focus:border-brand rounded-xl pl-10 pr-9 text-sm text-content focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -335,7 +334,12 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-semibold text-content truncate">{p.name}</div>
                           <div className="text-xs text-muted font-mono tabular-nums">
-                            Avail {avail} · KES {p.sellingPrice.toLocaleString()}
+                            {isUnitPlusCashProduct(p) && ssi
+                              ? (() => {
+                                  const m = resolveAvailableMakali(ssi, p);
+                                  return `Avail ${formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(p), p)}`;
+                                })()
+                              : `Avail ${avail} · KES ${p.sellingPrice.toLocaleString()}`}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">

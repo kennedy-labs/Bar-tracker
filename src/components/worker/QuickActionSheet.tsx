@@ -4,6 +4,15 @@ import { store } from '../../services/store';
 import { useBackHandler } from '../../services/navigationHistory';
 import { intelligentMatch } from '../../utils/searchMatcher';
 import {
+  isUnitPlusCashProduct,
+  getMakaliUnitPrice,
+  resolveAvailableMakali,
+  kesToMakali,
+  formatMakali,
+  formatMakaliDelta,
+  formatMakaliWithCash,
+} from '../../utils/makali';
+import {
   X,
   Search,
   Plus,
@@ -227,8 +236,7 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                   required
                   value={expenseDesc}
                   onChange={(e) => setExpenseDesc(e.target.value)}
-                  placeholder="e.g. Ice cubes or delivery boda"
-                  className="w-full min-h-[46px] bg-ink-soft border border-line-strong focus:border-brand rounded-xl px-3.5 text-sm text-content placeholder:text-faint focus:outline-none"
+                  className="w-full min-h-[46px] bg-ink-soft border border-line-strong focus:border-brand rounded-xl px-3.5 text-sm text-content focus:outline-none"
                 />
               </div>
 
@@ -244,7 +252,6 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                   required
                   value={expenseAmount}
                   onChange={(e) => setExpenseAmount(e.target.value)}
-                  placeholder="0"
                   className="w-full min-h-[48px] bg-ink-soft border border-line-strong focus:border-brand rounded-xl px-3.5 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
                 />
               </div>
@@ -302,8 +309,8 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                       autoFocus
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search drink name..."
-                      className="w-full min-h-[44px] bg-ink-soft border border-line-strong focus:border-brand rounded-xl pl-9 pr-3 text-sm text-content placeholder:text-faint focus:outline-none"
+                      aria-label="Search drinks"
+                      className="w-full min-h-[44px] bg-ink-soft border border-line-strong focus:border-brand rounded-xl pl-9 pr-3 text-sm text-content focus:outline-none"
                     />
                   </div>
 
@@ -323,7 +330,12 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                             <div className="min-w-0">
                               <div className="text-sm font-semibold text-content truncate">{p.name}</div>
                               <div className="text-[11px] text-muted font-mono tabular-nums">
-                                On counter: {avail} · KES {p.sellingPrice.toLocaleString()}
+                                {isUnitPlusCashProduct(p) && ssiMap.get(p.id)
+                                  ? (() => {
+                                      const m = resolveAvailableMakali(ssiMap.get(p.id)!, p);
+                                      return `On counter: ${formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(p), p)}`;
+                                    })()
+                                  : `On counter: ${avail} · KES ${p.sellingPrice.toLocaleString()}`}
                               </div>
                             </div>
                             <span
@@ -345,7 +357,15 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                     <div className="min-w-0">
                       <div className="text-sm font-bold text-content truncate">{selectedProduct.name}</div>
                       <div className="text-xs text-muted font-mono tabular-nums">
-                        Stock: <span className="text-content font-bold">{currentAvail}</span>
+                        Stock:{' '}
+                        <span className="text-content font-bold">
+                          {isUnitPlusCashProduct(selectedProduct) && ssiMap.get(selectedProduct.id)
+                            ? (() => {
+                                const m = resolveAvailableMakali(ssiMap.get(selectedProduct.id)!, selectedProduct);
+                                return formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(selectedProduct), selectedProduct);
+                              })()
+                            : currentAvail}
+                        </span>
                       </div>
                     </div>
                     {!initialProductId && (
@@ -421,7 +441,31 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
                       }`}
                     >
                       {exceedsAvailable ? (
-                        <span className="text-xs font-sans">Max: {currentAvail}</span>
+                        <span className="text-xs font-sans">
+                          Max:{' '}
+                          {isUnitPlusCashProduct(selectedProduct) && ssiMap.get(selectedProduct.id)
+                            ? (() => {
+                                const m = resolveAvailableMakali(ssiMap.get(selectedProduct.id)!, selectedProduct);
+                                return formatMakali(m.units, m.remainderKes, getMakaliUnitPrice(selectedProduct), selectedProduct);
+                              })()
+                            : currentAvail}
+                        </span>
+                      ) : isUnitPlusCashProduct(selectedProduct) && ssiMap.get(selectedProduct.id) ? (
+                        (() => {
+                          const price = getMakaliUnitPrice(selectedProduct);
+                          const curM = resolveAvailableMakali(ssiMap.get(selectedProduct.id)!, selectedProduct);
+                          const deltaKes = Math.round(parsedQty * price) * (isAdding ? 1 : -1);
+                          const nextM = kesToMakali(Math.max(0, curM.totalKes + deltaKes), price);
+                          return (
+                            <>
+                              <span>{formatMakaliDelta(isAdding ? parsedQty : -parsedQty, price, undefined, undefined, selectedProduct)}</span>
+                              <span>
+                                {formatMakali(curM.units, curM.remainderKes, price, selectedProduct)} →{' '}
+                                {formatMakaliWithCash(nextM.units, nextM.remainderKes, price, selectedProduct)}
+                              </span>
+                            </>
+                          );
+                        })()
                       ) : (
                         <>
                           <span>{isAdding ? `+${parsedQty}` : `-${parsedQty}`}</span>
@@ -435,14 +479,13 @@ export const QuickActionSheet: React.FC<QuickActionSheetProps> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                      Note (Optional)
+                      Note
                     </label>
                     <input
                       type="text"
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
-                      placeholder={isAdding ? 'e.g. Store crate restock' : 'e.g. Broken bottle or returned'}
-                      className="w-full min-h-[44px] bg-ink-soft border border-line rounded-xl px-3.5 text-sm text-content placeholder:text-faint focus:outline-none focus:border-brand"
+                      className="w-full min-h-[44px] bg-ink-soft border border-line rounded-xl px-3.5 text-sm text-content focus:outline-none focus:border-brand"
                     />
                   </div>
 

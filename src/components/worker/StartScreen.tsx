@@ -28,7 +28,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   const activeShift = store.getActiveShift();
   const lastShift = store.getLastClosedShift();
   const products = store.getProducts();
-  const inventory = store.getInventory();
+  const inventory = store.getCanonicalInventory();
   const expenses = activeShift ? store.getExpenses(activeShift.id) : [];
 
   const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
@@ -128,14 +128,9 @@ export const StartScreen: React.FC<StartScreenProps> = ({
         </div>
       ) : (
         <div className="bg-surface border border-line rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold text-content">
-              Start Your Counter Shift
-            </h2>
-            <p className="text-xs text-muted leading-relaxed">
-              Confirm inherited stock and floats in one tap, or flag any shelf mismatch against the outgoing attendant.
-            </p>
-          </div>
+          <h2 className="text-lg font-bold text-content">
+            Start Shift
+          </h2>
 
           <button
             type="button"

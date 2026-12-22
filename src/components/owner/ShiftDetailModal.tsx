@@ -4,6 +4,16 @@ import { store } from '../../services/store';
 import { X, Smartphone, Banknote, Download } from 'lucide-react';
 import { exportShiftToCsv } from '../../services/exportCsv';
 import { useBackHandler } from '../../services/navigationHistory';
+import {
+  isUnitPlusCashProduct,
+  getMakaliUnitPrice,
+  resolveOpeningMakali,
+  resolveAvailableMakali,
+  resolveClosingMakali,
+  calculateMakaliSold,
+  formatMakali,
+  formatMakaliDelta,
+} from '../../utils/makali';
 
 interface ShiftDetailModalProps {
   shift: Shift;
@@ -23,6 +33,7 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
   const shift = store.getShiftById(initialShift.id) || initialShift;
   const stockItems = store.getShiftStockItems(shift.id);
   const expenses = store.getExpenses(shift.id);
+  const productsMap = new Map(store.getProducts(true).map((p) => [p.id, p]));
 
   const netMpesa =
     shift.calculatedMpesaIncome !== undefined
@@ -63,7 +74,7 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                 exportShiftToCsv(shift, stockItems, expenses, currentBiz.name);
               }}
               className="min-h-[44px] py-1.5 px-3 rounded-xl bg-brand-tint hover:bg-surface-2 border border-brand-line text-brand-strong text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Download Full Shift Audit Report (.csv)"
+              title="Export CSV"
             >
               <Download className="w-4 h-4" />
               <span className="hidden sm:inline">Export CSV</span>
@@ -189,6 +200,21 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
           <div className="sm:hidden border border-slate-800 rounded-xl bg-[#0D1117] divide-y divide-slate-800/60">
             {stockItems.map((item) => {
               const added = item.additions + (item.transfersIn || 0);
+              const prod = productsMap.get(item.productId);
+              const isMakali = isUnitPlusCashProduct(prod);
+              const price = getMakaliUnitPrice(prod, item.sellingPrice);
+              const openM = isMakali ? resolveOpeningMakali(item, prod) : null;
+              const availM = isMakali ? resolveAvailableMakali(item, prod) : null;
+              const closeM = isMakali && (item.closingUnits !== undefined || item.closingValueRemainder !== undefined || item.closingPhysicalCount !== undefined)
+                ? resolveClosingMakali(item, prod)
+                : null;
+              const soldM = isMakali && closeM
+                ? calculateMakaliSold(availM!, closeM, price).sold
+                : null;
+              const revKes = isMakali
+                ? (item.expectedSalesValue ?? soldM?.totalKes ?? 0)
+                : item.recordedSales * item.sellingPrice;
+
               return (
                 <div key={item.id} className="p-3 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -196,27 +222,43 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                       {item.productName}
                     </span>
                     <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums shrink-0">
-                      KES {(item.recordedSales * item.sellingPrice).toLocaleString()}
+                      KES {revKes.toLocaleString()}
                     </span>
                   </div>
                   <div className="grid grid-cols-4 gap-1.5 text-[11px] font-mono tabular-nums text-center bg-[#111622] rounded-lg py-1.5 px-2">
                     <div>
                       <span className="text-[10px] text-slate-500 block font-sans">Open</span>
-                      <span className="text-slate-300">{item.openingPhysicalCount}</span>
+                      <span className="text-slate-300">
+                        {isMakali ? formatMakali(openM!.units, openM!.remainderKes, price, prod) : item.openingPhysicalCount}
+                      </span>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-500 block font-sans">+Add</span>
                       <span className={added > 0 ? 'text-emerald-400' : added < 0 ? 'text-rose-400' : 'text-slate-500'}>
-                        {added > 0 ? `+${added}` : added < 0 ? added : '0'}
+                        {isMakali
+                          ? formatMakaliDelta(added, price, undefined, undefined, prod)
+                          : added > 0
+                          ? `+${added}`
+                          : added < 0
+                          ? added
+                          : '0'}
                       </span>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-500 block font-sans">Sold</span>
-                      <span className="text-white font-bold">{item.recordedSales}</span>
+                      <span className="text-white font-bold">
+                        {isMakali
+                          ? (soldM ? formatMakali(soldM.units, soldM.remainderKes, price, prod) : '0')
+                          : item.recordedSales}
+                      </span>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-500 block font-sans">Close</span>
-                      <span className="text-slate-300">{item.closingPhysicalCount ?? '-'}</span>
+                      <span className="text-slate-300">
+                        {isMakali
+                          ? (closeM ? formatMakali(closeM.units, closeM.remainderKes, price, prod) : '-')
+                          : (item.closingPhysicalCount ?? '-')}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -238,46 +280,74 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-mono">
-                {stockItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-900/40">
-                    <td className="py-2 px-3 font-sans font-medium text-slate-200">
-                      {item.productName}
-                    </td>
-                    <td className="py-2 px-2 text-center text-slate-400">
-                      {item.openingPhysicalCount}
-                    </td>
-                    <td className={`py-2 px-2 text-center ${item.additions + (item.transfersIn || 0) < 0 ? 'text-rose-400 font-bold' : item.additions + (item.transfersIn || 0) > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}`}>
-                      {item.additions + (item.transfersIn || 0) > 0
-                        ? `+${item.additions + (item.transfersIn || 0)}`
-                        : item.additions + (item.transfersIn || 0) < 0
-                        ? item.additions + (item.transfersIn || 0)
-                        : '-'}
-                      {item.adjustmentNote && (
-                        <div className="text-[10px] text-amber-300 font-normal truncate max-w-[85px] mx-auto" title={item.adjustmentNote}>
-                          {item.adjustmentNote}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2 px-2 text-center text-xs">
-                      {item.ownerAdjustments ? (
-                        <span className={item.ownerAdjustments > 0 ? "text-emerald-400 font-bold" : "text-amber-400 font-bold"}>
-                          {item.ownerAdjustments > 0 ? `+${item.ownerAdjustments}` : item.ownerAdjustments}
-                        </span>
-                      ) : (
-                        <span className="text-slate-600">-</span>
-                      )}
-                    </td>
-                    <td className="py-2 px-2 text-center text-white font-bold">
-                      {item.recordedSales}
-                    </td>
-                    <td className="py-2 px-2 text-center text-slate-300">
-                      {item.closingPhysicalCount ?? '-'}
-                    </td>
-                    <td className="py-2 px-3 text-right text-emerald-400 font-medium">
-                      KES {(item.recordedSales * item.sellingPrice).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {stockItems.map((item) => {
+                  const added = item.additions + (item.transfersIn || 0);
+                  const prod = productsMap.get(item.productId);
+                  const isMakali = isUnitPlusCashProduct(prod);
+                  const price = getMakaliUnitPrice(prod, item.sellingPrice);
+                  const openM = isMakali ? resolveOpeningMakali(item, prod) : null;
+                  const availM = isMakali ? resolveAvailableMakali(item, prod) : null;
+                  const closeM = isMakali && (item.closingUnits !== undefined || item.closingValueRemainder !== undefined || item.closingPhysicalCount !== undefined)
+                    ? resolveClosingMakali(item, prod)
+                    : null;
+                  const soldM = isMakali && closeM
+                    ? calculateMakaliSold(availM!, closeM, price).sold
+                    : null;
+                  const revKes = isMakali
+                    ? (item.expectedSalesValue ?? soldM?.totalKes ?? 0)
+                    : item.recordedSales * item.sellingPrice;
+
+                  return (
+                    <tr key={item.id} className="hover:bg-slate-900/40">
+                      <td className="py-2 px-3 font-sans font-medium text-slate-200">
+                        {item.productName}
+                      </td>
+                      <td className="py-2 px-2 text-center text-slate-400">
+                        {isMakali ? formatMakali(openM!.units, openM!.remainderKes, price, prod) : item.openingPhysicalCount}
+                      </td>
+                      <td className={`py-2 px-2 text-center ${added < 0 ? 'text-rose-400 font-bold' : added > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}`}>
+                        {isMakali
+                          ? (added !== 0 ? formatMakaliDelta(added, price, undefined, undefined, prod) : '-')
+                          : added > 0
+                          ? `+${added}`
+                          : added < 0
+                          ? added
+                          : '-'}
+                        {item.adjustmentNote && (
+                          <div className="text-[10px] text-amber-300 font-normal truncate max-w-[85px] mx-auto" title={item.adjustmentNote}>
+                            {item.adjustmentNote}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2 px-2 text-center text-xs">
+                        {item.ownerAdjustments ? (
+                          <span className={item.ownerAdjustments > 0 ? "text-emerald-400 font-bold" : "text-amber-400 font-bold"}>
+                            {isMakali
+                              ? formatMakaliDelta(item.ownerAdjustments, price, undefined, undefined, prod)
+                              : item.ownerAdjustments > 0
+                              ? `+${item.ownerAdjustments}`
+                              : item.ownerAdjustments}
+                          </span>
+                        ) : (
+                          <span className="text-slate-600">-</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-2 text-center text-white font-bold">
+                        {isMakali
+                          ? (soldM ? formatMakali(soldM.units, soldM.remainderKes, price, prod) : '0')
+                          : item.recordedSales}
+                      </td>
+                      <td className="py-2 px-2 text-center text-slate-300">
+                        {isMakali
+                          ? (closeM ? formatMakali(closeM.units, closeM.remainderKes, price, prod) : '-')
+                          : (item.closingPhysicalCount ?? '-')}
+                      </td>
+                      <td className="py-2 px-3 text-right text-emerald-400 font-medium">
+                        KES {revKes.toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

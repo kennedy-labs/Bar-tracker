@@ -144,11 +144,6 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
               <Clock className="w-5 h-5 text-emerald-400" />
               <span>Shift History</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              {searchQuery.trim()
-                ? `Found ${filteredShifts.length} shift(s) matching "${searchQuery}"`
-                : `Viewing the past 15 shifts. Use the search bar to look up any shift in history.`}
-            </p>
           </div>
 
           {shifts.length > 0 && (
@@ -175,8 +170,8 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
               setSearchQuery(e.target.value);
               setShowAllLimit(false);
             }}
-            placeholder="Search shift by attendant name, date, or both (e.g. John Oct 22)..."
-            className="w-full bg-[#0E1420] border border-slate-700 focus:border-emerald-500 rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none transition-colors"
+            aria-label="Search shifts"
+            className="w-full bg-[#0E1420] border border-slate-700 focus:border-emerald-500 rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm text-white focus:outline-none transition-colors"
           />
           {searchQuery && (
             <button
@@ -233,13 +228,8 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
               <Search className="w-6 h-6" />
             </div>
             <div className="text-sm font-bold text-white">
-              {searchQuery ? `No shifts found matching "${searchQuery}"` : 'No shifts recorded yet'}
+              {searchQuery ? 'No shifts' : 'No shifts yet'}
             </div>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              {searchQuery
-                ? 'Try searching with just the first name (e.g. John), month (e.g. Oct), or date number (e.g. 22).'
-                : 'When workers open and close shifts at the counter, they will appear here.'}
-            </p>
             {searchQuery && (
               <button
                 type="button"
