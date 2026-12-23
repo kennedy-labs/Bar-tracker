@@ -70,7 +70,7 @@ export default function App() {
     }
     const session = authService.getActiveSession();
     if (session?.role === 'OWNER') return 'overview';
-    return 'start';
+    return store.getActiveShift() ? 'counter' : 'start';
   });
 
   const handleTabChange = (newTab: string) => {
@@ -111,7 +111,7 @@ export default function App() {
     if (authentic.role === 'OWNER') {
       handleTabChange('overview');
     } else {
-      handleTabChange('counter');
+      handleTabChange(store.getActiveShift() ? 'counter' : 'start');
     }
   };
 
@@ -195,7 +195,7 @@ export default function App() {
     const workerTabs = ['counter', 'history', 'start'];
 
     if (currentUser.role === 'WORKER' && !workerTabs.includes(activeTab)) {
-      handleTabChange('counter');
+      handleTabChange(store.getActiveShift() ? 'counter' : 'start');
     } else if (currentUser.role === 'OWNER' && (workerTabs.includes(activeTab) || activeTab === 'mpesa')) {
       handleTabChange('overview');
     }

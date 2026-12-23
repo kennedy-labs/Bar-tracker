@@ -180,15 +180,6 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
     return Array.from(set);
   }, [products]);
 
-  const totalExpectedUnits = useMemo(() => {
-    return products.reduce((sum, p) => {
-      if (isUnitPlusCashProduct(p)) {
-        return sum + (systemMakali[p.id]?.units || 0);
-      }
-      return sum + (systemCounts[p.id] || 0);
-    }, 0);
-  }, [products, systemCounts, systemMakali]);
-
   const mismatchItems = useMemo(() => {
     return products.filter((p) => {
       if (isKegProduct(p)) {
@@ -256,12 +247,12 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
             {isRevision ? 'Floats' : `Open · ${workerName}`}
           </h2>
 
-          {isRevision && onCancel && (
+          {onCancel && (
             <button
               type="button"
               onClick={onCancel}
               className="min-w-[44px] min-h-[44px] rounded-xl text-muted hover:text-content hover:bg-surface-2 flex items-center justify-center cursor-pointer"
-              aria-label="Cancel"
+              aria-label="Back"
             >
               <X className="w-5 h-5" />
             </button>
@@ -270,17 +261,11 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
 
         {/* Summary Strip */}
         {!isRevision && (
-          <div className="grid grid-cols-3 divide-x divide-line-soft bg-ink-soft border border-line rounded-[var(--radius-panel)] py-2.5 text-center">
+          <div className="grid grid-cols-2 divide-x divide-line-soft bg-ink-soft border border-line rounded-[var(--radius-panel)] py-2.5 text-center">
             <div className="px-2">
               <span className="text-[11px] text-muted block">Items</span>
               <span className="text-sm font-mono font-bold text-content tabular-nums">
                 {products.length}
-              </span>
-            </div>
-            <div className="px-2">
-              <span className="text-[11px] text-muted block">Stock</span>
-              <span className="text-sm font-mono font-bold text-success tabular-nums">
-                {totalExpectedUnits.toLocaleString()}
               </span>
             </div>
             <div className="px-2">

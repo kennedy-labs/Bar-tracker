@@ -2,6 +2,7 @@ import React, { useState, lazy, Suspense } from 'react';
 import { User } from '../../types';
 import {
   LogOut,
+  Home,
   Layers,
   Activity,
   History,
@@ -70,6 +71,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   ];
 
   const workerNavItems: NavItem[] = [
+    { id: 'start', label: 'Home', icon: Home },
     { id: 'counter', label: 'Counter', icon: Layers },
   ];
 

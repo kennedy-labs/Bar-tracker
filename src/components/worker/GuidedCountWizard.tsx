@@ -48,7 +48,7 @@ interface GuidedCountWizardProps {
   stockAdditions: StockAdditionRecord[];
   initialMode?: 'COUNT' | 'DRAWER';
   onExitToHub: () => void;
-  onShiftClosed: () => void;
+  onShiftClosed: (closedShift: Shift) => void;
   onToast: (msg: string) => void;
 }
 
@@ -349,7 +349,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
       return;
     }
     try {
-      store.closeShift({
+      const closed = store.closeShift({
         shiftId: shift.id,
         closingPhysicalCounts: closingCountsMap,
         closingCoinsActual: coinsVal,
@@ -358,7 +358,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
         closingNotes: closingNotes.trim() || undefined,
       });
       onToast('Shift closed and handed over.');
-      onShiftClosed();
+      onShiftClosed(closed);
     } catch (err: any) {
       onToast(err?.message || 'Error closing shift.');
     }

@@ -3340,69 +3340,78 @@ class StoreService {
     const products = this.getProducts(true);
     const productMap = new Map(products.map((p) => [p.id, p]));
 
-    // 1. Restore canonical pre-shift inventory so discarded drafts leave stock clean
-    const currentInventory = this.getInventory();
-    const invMap = new Map(currentInventory.map((i) => [i.productId, i]));
-    if (shift.openingInventorySnapshot && Object.keys(shift.openingInventorySnapshot).length > 0) {
-      Object.entries(shift.openingInventorySnapshot).forEach(([productId, snap]) => {
-        const existing = invMap.get(productId);
-        if (existing) {
-          existing.quantityOnHand = Number(snap.quantityOnHand) || 0;
-          if (snap.unitsOnHand !== undefined) existing.unitsOnHand = snap.unitsOnHand;
-          else delete existing.unitsOnHand;
-          if (snap.valueRemainder !== undefined) existing.valueRemainder = snap.valueRemainder;
-          else delete existing.valueRemainder;
-          if (snap.activeTankGrossKg !== undefined) existing.activeTankGrossKg = snap.activeTankGrossKg;
-          else delete existing.activeTankGrossKg;
-          if (snap.activeTankFullKg !== undefined) existing.activeTankFullKg = snap.activeTankFullKg;
-          else delete existing.activeTankFullKg;
-          if (snap.activeTankEmptyKg !== undefined) existing.activeTankEmptyKg = snap.activeTankEmptyKg;
-          else delete existing.activeTankEmptyKg;
-          if (snap.activeTankSellingPrice !== undefined) existing.activeTankSellingPrice = snap.activeTankSellingPrice;
-          else delete existing.activeTankSellingPrice;
-          if (snap.activeTankBuyingPrice !== undefined) existing.activeTankBuyingPrice = snap.activeTankBuyingPrice;
-          else delete existing.activeTankBuyingPrice;
-          if (snap.pendingTanks !== undefined) existing.pendingTanks = snap.pendingTanks;
-          else delete existing.pendingTanks;
-          if (snap.pendingTankList !== undefined) existing.pendingTankList = snap.pendingTankList;
-          else delete existing.pendingTankList;
-          existing.updatedAt = nowIso;
-        } else {
-          invMap.set(productId, {
-            id: `inv-${bizId}-${productId}`,
-            productId,
-            quantityOnHand: Number(snap.quantityOnHand) || 0,
-            ...(snap.unitsOnHand !== undefined ? { unitsOnHand: snap.unitsOnHand } : {}),
-            ...(snap.valueRemainder !== undefined ? { valueRemainder: snap.valueRemainder } : {}),
-            ...(snap.activeTankGrossKg !== undefined ? { activeTankGrossKg: snap.activeTankGrossKg } : {}),
-            ...(snap.activeTankFullKg !== undefined ? { activeTankFullKg: snap.activeTankFullKg } : {}),
-            ...(snap.activeTankEmptyKg !== undefined ? { activeTankEmptyKg: snap.activeTankEmptyKg } : {}),
-            ...(snap.activeTankSellingPrice !== undefined ? { activeTankSellingPrice: snap.activeTankSellingPrice } : {}),
-            ...(snap.activeTankBuyingPrice !== undefined ? { activeTankBuyingPrice: snap.activeTankBuyingPrice } : {}),
-            ...(snap.pendingTanks !== undefined ? { pendingTanks: snap.pendingTanks } : {}),
-            ...(snap.pendingTankList !== undefined ? { pendingTankList: snap.pendingTankList } : {}),
-            updatedAt: nowIso,
-          });
-        }
-      });
-    } else {
-      // Fallback for legacy active shifts opened before snapshot support
-      shiftSSIs.forEach((ssi) => {
-        const existing = invMap.get(ssi.productId);
-        const prod = productMap.get(ssi.productId);
-        const sysQty = Number(ssi.openingSystemCount ?? 0);
-        if (existing) {
-          existing.quantityOnHand = sysQty;
-          if (prod && isUnitPlusCashProduct(prod)) {
-            const m = decimalToMakali(sysQty, getMakaliUnitPrice(prod, ssi.sellingPrice));
-            existing.unitsOnHand = m.units;
-            existing.valueRemainder = m.remainderKes;
+    // 1. Restore canonical pre-shift inventory ONLY if no newer CLOSED shift exists
+    const hasNewerClosedShift = rawShifts.some(
+      (s) =>
+        s.id !== shiftId &&
+        s.status === 'CLOSED' &&
+        (s.closedAt || s.openedAt) > shift.openedAt
+    );
+
+    if (!hasNewerClosedShift) {
+      const currentInventory = this.getInventory();
+      const invMap = new Map(currentInventory.map((i) => [i.productId, i]));
+      if (shift.openingInventorySnapshot && Object.keys(shift.openingInventorySnapshot).length > 0) {
+        Object.entries(shift.openingInventorySnapshot).forEach(([productId, snap]) => {
+          const existing = invMap.get(productId);
+          if (existing) {
+            existing.quantityOnHand = Number(snap.quantityOnHand) || 0;
+            if (snap.unitsOnHand !== undefined) existing.unitsOnHand = snap.unitsOnHand;
+            else delete existing.unitsOnHand;
+            if (snap.valueRemainder !== undefined) existing.valueRemainder = snap.valueRemainder;
+            else delete existing.valueRemainder;
+            if (snap.activeTankGrossKg !== undefined) existing.activeTankGrossKg = snap.activeTankGrossKg;
+            else delete existing.activeTankGrossKg;
+            if (snap.activeTankFullKg !== undefined) existing.activeTankFullKg = snap.activeTankFullKg;
+            else delete existing.activeTankFullKg;
+            if (snap.activeTankEmptyKg !== undefined) existing.activeTankEmptyKg = snap.activeTankEmptyKg;
+            else delete existing.activeTankEmptyKg;
+            if (snap.activeTankSellingPrice !== undefined) existing.activeTankSellingPrice = snap.activeTankSellingPrice;
+            else delete existing.activeTankSellingPrice;
+            if (snap.activeTankBuyingPrice !== undefined) existing.activeTankBuyingPrice = snap.activeTankBuyingPrice;
+            else delete existing.activeTankBuyingPrice;
+            if (snap.pendingTanks !== undefined) existing.pendingTanks = snap.pendingTanks;
+            else delete existing.pendingTanks;
+            if (snap.pendingTankList !== undefined) existing.pendingTankList = snap.pendingTankList;
+            else delete existing.pendingTankList;
+            existing.updatedAt = nowIso;
+          } else {
+            invMap.set(productId, {
+              id: `inv-${bizId}-${productId}`,
+              productId,
+              quantityOnHand: Number(snap.quantityOnHand) || 0,
+              ...(snap.unitsOnHand !== undefined ? { unitsOnHand: snap.unitsOnHand } : {}),
+              ...(snap.valueRemainder !== undefined ? { valueRemainder: snap.valueRemainder } : {}),
+              ...(snap.activeTankGrossKg !== undefined ? { activeTankGrossKg: snap.activeTankGrossKg } : {}),
+              ...(snap.activeTankFullKg !== undefined ? { activeTankFullKg: snap.activeTankFullKg } : {}),
+              ...(snap.activeTankEmptyKg !== undefined ? { activeTankEmptyKg: snap.activeTankEmptyKg } : {}),
+              ...(snap.activeTankSellingPrice !== undefined ? { activeTankSellingPrice: snap.activeTankSellingPrice } : {}),
+              ...(snap.activeTankBuyingPrice !== undefined ? { activeTankBuyingPrice: snap.activeTankBuyingPrice } : {}),
+              ...(snap.pendingTanks !== undefined ? { pendingTanks: snap.pendingTanks } : {}),
+              ...(snap.pendingTankList !== undefined ? { pendingTankList: snap.pendingTankList } : {}),
+              updatedAt: nowIso,
+            });
           }
-          existing.updatedAt = nowIso;
-        }
-      });
+        });
+      } else {
+        // Fallback for legacy active shifts opened before snapshot support
+        shiftSSIs.forEach((ssi) => {
+          const existing = invMap.get(ssi.productId);
+          const prod = productMap.get(ssi.productId);
+          const sysQty = Number(ssi.openingSystemCount ?? 0);
+          if (existing) {
+            existing.quantityOnHand = sysQty;
+            if (prod && isUnitPlusCashProduct(prod)) {
+              const m = decimalToMakali(sysQty, getMakaliUnitPrice(prod, ssi.sellingPrice));
+              existing.unitsOnHand = m.units;
+              existing.valueRemainder = m.remainderKes;
+            }
+            existing.updatedAt = nowIso;
+          }
+        });
+      }
+      this.saveCurrentInventory(Array.from(invMap.values()));
     }
-    this.saveCurrentInventory(Array.from(invMap.values()));
 
     // 2. Delete draft stock additions locally and in Firestore
     const allAdditions = this.get<StockAdditionRecord[]>(STORAGE_KEYS.STOCK_ADDITIONS, []);
@@ -4339,6 +4348,17 @@ class StoreService {
     this.recordLocalModification(shiftId);
     const shiftsMap = this.get<Record<string, Shift[]>>(STORAGE_KEYS.SHIFTS_MAP, {});
     const shifts = shiftsMap[bizId] || [];
+    // Supersede any older dangling active drafts so they can never resurface after this shift closes
+    shifts.forEach((s) => {
+      if (s.status === 'ACTIVE' || s.status === 'OPENING_VERIFICATION') {
+        s.status = 'DISCARDED';
+        s.isDraft = false;
+        delete s.openingInventorySnapshot;
+        s.updatedAt = nowIso;
+        this.recordLocalModification(s.id);
+        this.saveToFirestore(FIRESTORE_COLLECTIONS.SHIFTS, s.id, { ...s, businessId: bizId });
+      }
+    });
     shifts.unshift(newShift);
     shiftsMap[bizId] = shifts;
     this.set(STORAGE_KEYS.SHIFTS_MAP, shiftsMap);
@@ -5093,7 +5113,7 @@ class StoreService {
       if (mode === 'KEG') {
         const kegSales = calculateKegShiftSales(item, prod);
         const curPending = kegSales.pendingTanks;
-        physicalClosing = kegToCompatCount(kegSales.currentGrossKg, curPending, prod);
+        physicalClosing = kegToCompatCount(kegSales.currentGrossKg, kegSales.pendingTankList, prod, item);
         calculatedSold = kegSales.soldTankFraction;
         itemRevenue = kegSales.revenue; // Exact (soldKg / netPerTank) * sellingPrice — zero 2-decimal drift
         overageCount = 0;
@@ -5101,6 +5121,7 @@ class StoreService {
         makaliExtras = {
           closingGrossWeightKg: kegSales.currentGrossKg,
           pendingTanks: curPending,
+          pendingTankList: kegSales.pendingTankList,
           tanksSwitchedCount: kegSales.tanksSwitchedCount,
           tanksFinishedSoldKg: kegSales.finishedSoldKg,
           expectedSalesValue: kegSales.revenue,

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { User, ShiftStockItem, Expense, StockAdditionRecord } from '../../types';
+import { User, Shift, ShiftStockItem, Expense, StockAdditionRecord } from '../../types';
 import { store } from '../../services/store';
 import { ShiftOpeningWizard } from './ShiftOpeningWizard';
+import { StartScreen } from './StartScreen';
 import { IncomingTransferBanner } from '../common/IncomingTransferBanner';
 import { QuickActionSheet, QuickActionMode } from './QuickActionSheet';
 import { GuidedCountWizard } from './GuidedCountWizard';
@@ -31,17 +32,30 @@ import {
 interface GuidedCounterWorkspaceProps {
   currentUser: User;
   initialOpenWizard?: boolean;
+  isSettingUpShift?: boolean;
+  onRequestStartShift?: () => void;
+  onCancelSetup?: () => void;
+  onShiftStarted?: () => void;
+  onShiftSubmitted?: (closedShift: Shift) => void;
+  onShiftDiscarded?: () => void;
 }
 
 export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
   currentUser,
   initialOpenWizard = false,
+  isSettingUpShift = false,
+  onRequestStartShift,
+  onCancelSetup,
+  onShiftStarted,
+  onShiftSubmitted,
+  onShiftDiscarded,
 }) => {
   const [storeTick, setStoreTick] = useState(0);
   useEffect(() => {
     return store.subscribe(() => setStoreTick((t) => t + 1));
   }, []);
 
+  const [localSetup, setLocalSetup] = useState<boolean>(false);
   const [wizardMode, setWizardMode] = useState<'COUNT' | 'DRAWER' | null>(
     initialOpenWizard ? 'COUNT' : null
   );
@@ -134,24 +148,18 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
 
       <IncomingTransferBanner transfers={incomingTransfers} />
 
-      {/* SCENARIO 1: NO ACTIVE SHIFT -> HANDOVER VERIFICATION & START */}
+      {/* SCENARIO 1: NO ACTIVE SHIFT -> LANDING PAGE OR EXPLICIT SHIFT SETUP */}
       {!activeShift ? (
-        <ShiftOpeningWizard
-          products={products}
-          inventory={inventory}
-          workerName={currentUser.name}
-          onConfirmOpen={({
-            openingCoinsFloat,
-            openingCashFloat,
-            openingMpesaBalance,
-            physicalCounts,
-            measuredCounts,
-            kegCounts,
-            inconsistencyNote,
-          }) => {
-            store.openShift({
-              workerId: currentUser.id,
-              workerName: currentUser.name,
+        isSettingUpShift || localSetup ? (
+          <ShiftOpeningWizard
+            products={products}
+            inventory={inventory}
+            workerName={currentUser.name}
+            onCancel={() => {
+              setLocalSetup(false);
+              onCancelSetup?.();
+            }}
+            onConfirmOpen={({
               openingCoinsFloat,
               openingCashFloat,
               openingMpesaBalance,
@@ -159,11 +167,38 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
               measuredCounts,
               kegCounts,
               inconsistencyNote,
-            });
-            setWizardMode(null);
-            showToast('Shift started.');
-          }}
-        />
+            }) => {
+              store.openShift({
+                workerId: currentUser.id,
+                workerName: currentUser.name,
+                openingCoinsFloat,
+                openingCashFloat,
+                openingMpesaBalance,
+                physicalCounts,
+                measuredCounts,
+                kegCounts,
+                inconsistencyNote,
+              });
+              setWizardMode(null);
+              setLocalSetup(false);
+              onShiftStarted?.();
+              showToast('Shift started.');
+            }}
+          />
+        ) : (
+          <StartScreen
+            currentUser={currentUser}
+            onStartShift={() => {
+              if (onRequestStartShift) {
+                onRequestStartShift();
+              } else {
+                setLocalSetup(true);
+              }
+            }}
+            onGoToCounter={() => {}}
+            onGoToEndShift={() => {}}
+          />
+        )
       ) : isRevisingFloats ? (
         <ShiftOpeningWizard
           products={products}
@@ -190,7 +225,11 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
           stockAdditions={stockAdditions}
           initialMode={wizardMode}
           onExitToHub={() => setWizardMode(null)}
-          onShiftClosed={() => setWizardMode(null)}
+          onShiftClosed={(closed) => {
+            setWizardMode(null);
+            setLocalSetup(false);
+            onShiftSubmitted?.(closed);
+          }}
           onToast={showToast}
         />
       ) : (
@@ -718,8 +757,10 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
                   if (ok) {
                     setWizardMode(null);
                     setIsRevisingFloats(false);
+                    setLocalSetup(false);
                     setEditingAdditionId(null);
                     showToast('Shift discarded.');
+                    onShiftDiscarded?.();
                   }
                 }}
                 className="min-h-[48px] px-4 rounded-[var(--radius-control)] bg-danger hover:opacity-90 text-sm font-bold text-white cursor-pointer"
