@@ -6,7 +6,8 @@ export type ShiftStatus =
   | 'ACTIVE'
   | 'CLOSING_COUNT'
   | 'RECONCILED'
-  | 'CLOSED';
+  | 'CLOSED'
+  | 'DISCARDED';
 
 export type ProductCategory =
   | 'BEER'
@@ -30,6 +31,7 @@ export type ProductUnit =
   | 'CUSTOM';
 
 export type MeasurementMode = 'STANDARD' | 'MAKALI' | 'MURATINA' | 'KEG';
+export type KegPricingMode = 'PER_TANK' | 'PER_KG';
 
 export interface Product {
   id: string;
@@ -37,8 +39,8 @@ export interface Product {
   name: string;
   category: ProductCategory;
   unit: ProductUnit;
-  sellingPrice: number; // in KES (retail / counter selling price)
-  buyingPrice?: number; // optional wholesale cost per unit in KES for real-time net profit
+  sellingPrice: number; // in KES (retail / counter selling price; per-kg when kegPricingMode === 'PER_KG')
+  buyingPrice?: number; // optional wholesale cost per unit (or per-kg for Keg PER_KG) in KES
   reorderLevel: number;
   volumeMl?: number;
   isArchived?: boolean;
@@ -48,6 +50,7 @@ export interface Product {
 
   // Generalized Measured Product Engine Config (Non-hardcoded)
   measurementMode?: MeasurementMode;
+  kegPricingMode?: KegPricingMode; // For Keg: 'PER_KG' locks price per kg across fluctuating tank weights
   pricePerUnit?: number; // For Makali / packed unit pricing
   volumeTotal?: number;  // For Muratina total volume (e.g. 10 litres)
   fullWeightKg?: number; // For Keg full tank gross weight (e.g. 60kg)
@@ -73,6 +76,18 @@ export interface ProductCostHistory {
   effectiveDate: string;
 }
 
+export interface PendingKegTank {
+  id: string;
+  netWeightKg: number; // Liquid net weight (e.g. 59kg)
+  emptyWeightKg: number; // Tank tare weight (e.g. 12kg)
+  fullWeightKg: number; // Gross weight when full = net + empty (e.g. 71kg)
+  sellingPrice: number; // Selling price for this tank (KES)
+  buyingPrice?: number; // Optional buying/cost price for this tank (KES)
+  addedAt: string;
+  addedBy?: string;
+  note?: string;
+}
+
 export interface InventoryItem {
   id?: string;
   productId: string;
@@ -81,9 +96,14 @@ export interface InventoryItem {
   // Exact integer Makali fields (whole units + extra KES)
   unitsOnHand?: number;
   valueRemainder?: number;
-  // Exact Keg tank state (active open tank gross kg + queued sealed full tanks)
+  // Exact Keg tank state (active open tank gross kg + queued sealed full tanks with variable specs)
   activeTankGrossKg?: number;
+  activeTankFullKg?: number;
+  activeTankEmptyKg?: number;
+  activeTankSellingPrice?: number;
+  activeTankBuyingPrice?: number;
   pendingTanks?: number;
+  pendingTankList?: PendingKegTank[];
 }
 
 export type MpesaAccountType =
@@ -142,12 +162,20 @@ export interface ShiftStockItem {
   closingLitres?: number;
   closingGrossWeightKg?: number;
 
-  // Keg tank lifecycle tracking within a shift
+  // Keg tank lifecycle tracking within a shift (supports variable-size/price tanks)
   openingTankGrossKg?: number;
   openingPendingTanks?: number;
+  openingPendingTankList?: PendingKegTank[];
+  activeTankFullKg?: number;
+  activeTankEmptyKg?: number;
+  activeTankSellingPrice?: number;
+  activeTankBuyingPrice?: number;
   pendingTanks?: number;
+  pendingTankList?: PendingKegTank[];
   tanksSwitchedCount?: number;
   tanksFinishedSoldKg?: number;
+  tanksFinishedRevenue?: number;
+  tanksFinishedCogs?: number;
 
   // Exact integer cash reconciliation outputs for Makali
   soldUnits?: number;
@@ -197,6 +225,26 @@ export interface Shift {
   // Audit notes
   openingInconsistencyNote?: string;
   closingNotes?: string;
+
+  // Draft lifecycle (active shifts are drafts until submitted via closeShift)
+  isDraft?: boolean;
+  discardedAt?: string;
+  discardedBy?: string;
+  openingInventorySnapshot?: Record<
+    string,
+    {
+      quantityOnHand: number;
+      unitsOnHand?: number;
+      valueRemainder?: number;
+      activeTankGrossKg?: number;
+      activeTankFullKg?: number;
+      activeTankEmptyKg?: number;
+      activeTankSellingPrice?: number;
+      activeTankBuyingPrice?: number;
+      pendingTanks?: number;
+      pendingTankList?: PendingKegTank[];
+    }
+  >;
 
   // Progressive work routine tracking
   counterFinished?: boolean;
@@ -263,6 +311,9 @@ export interface StockAdditionRecord {
   updatedAt?: string;
   isReadByOwner?: boolean;
   readAt?: string;
+  // Exact integer measured-drink inputs for MAKALI / MURATINA (non-negative magnitudes; sign comes from quantity / adjustmentType)
+  units?: number;
+  valueRemainder?: number;
 }
 
 export type ExpenseCategory =
@@ -337,6 +388,7 @@ export interface OperationalEvent {
   type:
     | 'SHIFT_OPENED'
     | 'SHIFT_CLOSED'
+    | 'SHIFT_DISCARDED'
     | 'SALE_RECORDED'
     | 'ADDITION_RECORDED'
     | 'EXPENSE_LOGGED'

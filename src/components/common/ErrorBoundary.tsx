@@ -60,17 +60,15 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#0a0a0f] text-slate-100 flex items-center justify-center p-4 font-sans">
-          <div className="bg-[#14141d] border border-[#262633] rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-5 text-center shadow-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mx-auto text-xl">
-              ⚠️
+        <div className="min-h-screen bg-ink text-content flex items-center justify-center p-4 font-sans">
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] p-6 sm:p-7 max-w-md w-full space-y-5 text-center shadow-2xl">
+            <div className="w-12 h-12 rounded-[var(--radius-panel)] bg-danger-tint border border-danger-line flex items-center justify-center text-danger mx-auto text-xl font-bold">
+              !
             </div>
-            <div>
-              <h2 className="text-lg font-black text-white tracking-tight">Error — Reload</h2>
-            </div>
+            <h2 className="text-lg font-display font-bold text-content tracking-tight">Reload Needed</h2>
             {this.state.error && (
-              <div className="text-[11px] font-mono text-rose-300 bg-[#1a1a25] border border-slate-800 rounded-xl p-3 text-left max-h-24 overflow-y-auto break-all">
-                {this.state.error.message || 'Component runtime error'}
+              <div className="text-[11px] font-mono text-danger bg-ink-soft border border-line rounded-[var(--radius-control)] p-3 text-left max-h-24 overflow-y-auto break-all">
+                {this.state.error.message || 'Runtime error'}
               </div>
             )}
             <div className="flex flex-col gap-2 pt-1">
@@ -80,16 +78,16 @@ export class ErrorBoundary extends Component<Props, State> {
                   this.setState({ hasError: false, error: null });
                   window.location.reload();
                 }}
-                className="w-full py-3 px-4 bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 rounded-xl text-xs font-bold text-slate-950 transition-all cursor-pointer shadow-lg shadow-emerald-950/40"
+                className="w-full py-3 px-4 bg-brand hover:bg-brand-strong rounded-[var(--radius-control)] text-xs font-bold text-brand-ink transition-colors cursor-pointer"
               >
-                Reload Application
+                Reload
               </button>
               <button
                 type="button"
                 onClick={this.handleSafeReset}
-                className="w-full py-3 px-4 bg-[#1e1e29] hover:bg-[#262638] active:bg-[#1a1a25] border border-[#35354a] rounded-xl text-xs font-semibold text-slate-300 transition-colors cursor-pointer"
+                className="w-full py-3 px-4 bg-surface-2 hover:bg-surface-3 border border-line-strong rounded-[var(--radius-control)] text-xs font-semibold text-content transition-colors cursor-pointer"
               >
-                Clean Cache & Safe Restart
+                Clear Cache
               </button>
             </div>
           </div>

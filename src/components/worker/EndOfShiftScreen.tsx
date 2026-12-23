@@ -12,6 +12,7 @@ import {
   formatMakali,
   formatMakaliDelta,
 } from '../../utils/makali';
+import { isKegProduct, calculateKegShiftSales } from '../../utils/keg';
 import {
  ClipboardCheck,
  CheckCircle2,
@@ -144,7 +145,24 @@ export const EndOfShiftScreen: React.FC<EndOfShiftScreenProps> = ({
  let totalBottlesSold = 0;
  let expectedSalesRevenue = 0;
 
+ const productsById = new Map(store.getProducts(true).map((p) => [p.id, p]));
  shiftStockItems.forEach((item) => {
+ const prod = productsById.get(item.productId);
+ if (prod && isKegProduct(prod)) {
+   const kegSales = calculateKegShiftSales(item, prod);
+   totalBottlesSold += kegSales.soldTankFraction;
+   expectedSalesRevenue += kegSales.revenue;
+   return;
+ }
+ if (prod && isUnitPlusCashProduct(prod)) {
+   const price = getMakaliUnitPrice(prod, item.sellingPrice);
+   const availM = resolveAvailableMakali(item, prod);
+   const closeM = resolveClosingMakali(item, prod, closingPhysicalCounts[item.productId]);
+   const { sold, soldExactRatio } = calculateMakaliSold(availM, closeM, price);
+   totalBottlesSold += soldExactRatio;
+   expectedSalesRevenue += sold.totalKes;
+   return;
+ }
  const availableStock =
  item.openingPhysicalCount +
  item.additions +
@@ -156,7 +174,7 @@ export const EndOfShiftScreen: React.FC<EndOfShiftScreenProps> = ({
  closingPhysicalCounts[item.productId] !== undefined
  ? closingPhysicalCounts[item.productId]
  : availableStock;
- const sold = Math.max(0, availableStock - leftOnCounter);
+ const sold = Math.round(Math.max(0, availableStock - leftOnCounter) * 100) / 100;
  totalBottlesSold += sold;
  expectedSalesRevenue += Math.round(sold * item.sellingPrice * 100) / 100;
  });

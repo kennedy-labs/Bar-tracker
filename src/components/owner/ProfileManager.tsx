@@ -134,23 +134,23 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
   return (
     <div className="space-y-4">
       {/* Overview Card */}
-      <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-[#121824] border border-[#1E293B] shadow-lg">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+      <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-surface border border-line shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-[#151D2C] border border-slate-700/80 flex items-center justify-center text-emerald-400 shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-surface-2 border border-line-strong flex items-center justify-center text-emerald-400 shrink-0">
               <UserIcon className="w-6 h-6" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
                 My Profile & Account Security
               </h2>
-              <div className="flex items-center gap-2 mt-1 text-xs text-slate-400">
+              <div className="flex items-center gap-2 mt-1 text-xs text-muted">
                 <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-purple-950 text-purple-300 border border-purple-800">
                   Bar Owner
                 </span>
                 {business && (
-                  <span className="flex items-center gap-1 text-[11px] text-slate-300 font-medium">
-                    <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="flex items-center gap-1 text-[11px] text-content font-medium">
+                    <Building2 className="w-3.5 h-3.5 text-muted" />
                     {business.name}
                   </span>
                 )}
@@ -177,13 +177,13 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
 
           {/* Personal Info Grid */}
           <div className="space-y-4">
-            <div className="text-xs font-mono uppercase tracking-wider text-slate-400 pb-1 border-b border-slate-800/80">
+            <div className="text-xs font-mono uppercase tracking-wider text-muted pb-1 border-b border-line-soft">
               Personal Information
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-content mb-1.5">
                   Full Name
                 </label>
                 <input
@@ -191,12 +191,12 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#0E1420] border border-slate-700/80 rounded-xl text-white text-sm font-medium focus:outline-none focus:border-emerald-500 transition-colors"
+                  className="w-full px-3.5 py-2.5 bg-ink-soft border border-line-strong rounded-xl text-white text-sm font-medium focus:outline-none focus:border-brand transition-colors"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-content mb-1.5">
                   Username
                 </label>
                 <input
@@ -204,7 +204,7 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                  className="w-full px-3.5 py-2.5 bg-[#0E1420] border border-slate-700/80 rounded-xl text-white text-sm font-mono focus:outline-none focus:border-emerald-500 transition-colors"
+                  className="w-full px-3.5 py-2.5 bg-ink-soft border border-line-strong rounded-xl text-white text-sm font-mono focus:outline-none focus:border-brand transition-colors"
                 />
               </div>
             </div>
@@ -212,18 +212,18 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
 
           {/* Security Credentials */}
           <div className="space-y-4 pt-2">
-            <div className="flex items-center justify-between pb-1 border-b border-slate-800/80">
-              <div className="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <div className="flex items-center justify-between pb-1 border-b border-line-soft">
+              <div className="text-xs font-mono uppercase tracking-wider text-muted flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Password & Security</span>
               </div>
-              <span className="text-[11px] text-slate-400 font-mono">
+              <span className="text-[11px] text-muted font-mono">
                 Leave blank to keep unchanged
               </span>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-content mb-1.5">
                 Current Password
               </label>
               <div className="relative max-w-md">
@@ -231,12 +231,12 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
                   type={showCurrentPass ? 'text' : 'password'}
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 pr-10 bg-[#0E1420] border border-slate-700/80 rounded-xl text-white text-sm focus:outline-none focus:border-emerald-500 transition-colors"
+                  className="w-full px-3.5 py-2.5 pr-10 bg-ink-soft border border-line-strong rounded-xl text-white text-sm focus:outline-none focus:border-brand transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowCurrentPass(!showCurrentPass)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer p-1"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-content cursor-pointer p-1"
                 >
                   {showCurrentPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -245,7 +245,7 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-content mb-1.5">
                   New Password
                 </label>
                 <div className="relative">
@@ -253,12 +253,12 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
                     type={showNewPass ? 'text' : 'password'}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 pr-10 bg-[#0E1420] border border-slate-700/80 rounded-xl text-white text-sm focus:outline-none focus:border-emerald-500 transition-colors"
+                    className="w-full px-3.5 py-2.5 pr-10 bg-ink-soft border border-line-strong rounded-xl text-white text-sm focus:outline-none focus:border-brand transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowNewPass(!showNewPass)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer p-1"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-content cursor-pointer p-1"
                   >
                     {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -266,7 +266,7 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-content mb-1.5">
                   Confirm New Password
                 </label>
                 <div className="relative">
@@ -274,12 +274,12 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
                     type={showConfirmPass ? 'text' : 'password'}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 pr-10 bg-[#0E1420] border border-slate-700/80 rounded-xl text-white text-sm focus:outline-none focus:border-emerald-500 transition-colors"
+                    className="w-full px-3.5 py-2.5 pr-10 bg-ink-soft border border-line-strong rounded-xl text-white text-sm focus:outline-none focus:border-brand transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPass(!showConfirmPass)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer p-1"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-content cursor-pointer p-1"
                   >
                     {showConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -289,11 +289,11 @@ export const ProfileManager: React.FC<ProfileManagerProps> = ({
           </div>
 
           {/* Action Row */}
-          <div className="pt-4 flex items-center justify-end border-t border-slate-800">
+          <div className="pt-4 flex items-center justify-end border-t border-line">
             <button
               type="submit"
               disabled={isSaving}
-              className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="px-6 py-2.5 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {isSaving ? (
                 <>

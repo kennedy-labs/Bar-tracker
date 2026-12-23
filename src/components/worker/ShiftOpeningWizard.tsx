@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Product, InventoryItem } from '../../types';
+import { Product, InventoryItem, PendingKegTank } from '../../types';
 import { store } from '../../services/store';
+import { AddKegModal } from '../common/AddKegModal';
 import {
   isUnitPlusCashProduct,
   isMuratinaProduct,
@@ -22,6 +23,8 @@ import {
   resolveInventoryKeg,
   resolveOpeningKeg,
   formatKegBadge,
+  formatKegWeight,
+  normalizePendingTank,
 } from '../../utils/keg';
 import {
   Smartphone,
@@ -46,7 +49,7 @@ interface ShiftOpeningWizardProps {
     openingMpesaBalance: number;
     physicalCounts: Record<string, number>;
     measuredCounts?: Record<string, { units: number; remainderKes: number }>;
-    kegCounts?: Record<string, { activeTankGrossKg: number; pendingTanks: number }>;
+    kegCounts?: Record<string, { activeTankGrossKg: number; pendingTanks: number; pendingTankList?: PendingKegTank[] }>;
     inconsistencyNote?: string;
   }) => void;
   isRevision?: boolean;
@@ -122,17 +125,25 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
   }, [products, inventory, isRevision, activeShift, shiftStockItems]);
 
   const systemKeg = useMemo(() => {
-    const map: Record<string, { activeTankGrossKg: number; pendingTanks: number }> = {};
+    const map: Record<string, { activeTankGrossKg: number; pendingTanks: number; pendingTankList: PendingKegTank[] }> = {};
     products.forEach((p) => {
       if (!isKegProduct(p)) return;
       if (isRevision && activeShift) {
         const ssi = shiftStockItems.find((s) => s.productId === p.id);
         const st = resolveOpeningKeg(ssi, p);
-        map[p.id] = { activeTankGrossKg: st.activeTankGrossKg, pendingTanks: st.pendingTanks };
+        map[p.id] = {
+          activeTankGrossKg: st.activeTankGrossKg,
+          pendingTanks: st.pendingTanks,
+          pendingTankList: st.pendingTankList,
+        };
       } else {
         const inv = inventory.find((i) => i.productId === p.id);
         const st = resolveInventoryKeg(inv, p);
-        map[p.id] = { activeTankGrossKg: st.activeTankGrossKg, pendingTanks: st.pendingTanks };
+        map[p.id] = {
+          activeTankGrossKg: st.activeTankGrossKg,
+          pendingTanks: st.pendingTanks,
+          pendingTankList: st.pendingTankList,
+        };
       }
     });
     return map;
@@ -146,13 +157,20 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
     });
     return init;
   });
-  const [kegCounts, setKegCounts] = useState<Record<string, { activeTankGrossKg: number; pendingTanks: number }>>(() => {
-    const init: Record<string, { activeTankGrossKg: number; pendingTanks: number }> = {};
+  const [kegCounts, setKegCounts] = useState<
+    Record<string, { activeTankGrossKg: number; pendingTanks: number; pendingTankList: PendingKegTank[] }>
+  >(() => {
+    const init: Record<string, { activeTankGrossKg: number; pendingTanks: number; pendingTankList: PendingKegTank[] }> = {};
     Object.entries(systemKeg).forEach(([id, val]) => {
-      init[id] = { ...val };
+      init[id] = {
+        activeTankGrossKg: val.activeTankGrossKg,
+        pendingTanks: val.pendingTanks,
+        pendingTankList: [...val.pendingTankList],
+      };
     });
     return init;
   });
+  const [addKegProductId, setAddKegProductId] = useState<string | null>(null);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -231,17 +249,12 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
 
   return (
     <div className="max-w-xl mx-auto py-2 sm:py-4">
-      <div className="bg-surface border border-line rounded-2xl p-4 sm:p-6 space-y-5">
+      <div className="bg-surface border border-line rounded-[var(--radius-card)] p-4 sm:p-6 space-y-5">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 pb-4 border-b border-line-soft">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-strong">
-              {isRevision ? 'Revise Opening Floats' : 'Shift Handover Verification'}
-            </div>
-            <h2 className="text-lg font-bold text-content mt-0.5">
-              {isRevision ? 'Edit Float' : `Open · ${workerName}`}
-            </h2>
-          </div>
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-line-soft">
+          <h2 className="text-lg font-display font-bold text-content">
+            {isRevision ? 'Floats' : `Open · ${workerName}`}
+          </h2>
 
           {isRevision && onCancel && (
             <button
@@ -257,21 +270,21 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
 
         {/* Summary Strip */}
         {!isRevision && (
-          <div className="grid grid-cols-3 divide-x divide-line-soft bg-ink-soft border border-line rounded-xl py-2.5 text-center">
+          <div className="grid grid-cols-3 divide-x divide-line-soft bg-ink-soft border border-line rounded-[var(--radius-panel)] py-2.5 text-center">
             <div className="px-2">
-              <span className="text-[11px] text-muted block">Menu Items</span>
+              <span className="text-[11px] text-muted block">Items</span>
               <span className="text-sm font-mono font-bold text-content tabular-nums">
                 {products.length}
               </span>
             </div>
             <div className="px-2">
-              <span className="text-[11px] text-muted block">Expected Stock</span>
-              <span className="text-sm font-mono font-bold text-brand-strong tabular-nums">
+              <span className="text-[11px] text-muted block">Stock</span>
+              <span className="text-sm font-mono font-bold text-success tabular-nums">
                 {totalExpectedUnits.toLocaleString()}
               </span>
             </div>
             <div className="px-2">
-              <span className="text-[11px] text-muted block">Mismatches</span>
+              <span className="text-[11px] text-muted block">Diff</span>
               <span
                 className={`text-sm font-mono font-bold tabular-nums ${
                   mismatchItems.length > 0 ? 'text-warn' : 'text-content'
@@ -285,11 +298,11 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Opening Floats */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="bg-ink-soft border border-line rounded-xl p-3.5 space-y-1.5">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-ink-soft border border-line rounded-[var(--radius-panel)] p-3.5 space-y-1.5">
               <label className="text-[11px] font-semibold text-warn uppercase tracking-wider flex items-center gap-1.5">
                 <Coins className="w-3.5 h-3.5" />
-                <span>Opening Coins (KES)</span>
+                <span>Coins</span>
               </label>
               <input
                 type="number"
@@ -298,14 +311,14 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                 min="0"
                 value={openingCoinsFloat}
                 onChange={(e) => setOpeningCoinsFloat(e.target.value)}
-                className="w-full min-h-[44px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3.5 py-2 text-base font-bold font-mono text-content focus:outline-none tabular-nums"
+                className="w-full min-h-[44px] bg-surface-2 border border-line-strong focus:border-brand rounded-[var(--radius-control)] px-3.5 py-2 text-base font-bold font-mono text-content focus:outline-none tabular-nums"
               />
             </div>
 
-            <div className="bg-ink-soft border border-line rounded-xl p-3.5 space-y-1.5">
-              <label className="text-[11px] font-semibold text-brand-strong uppercase tracking-wider flex items-center gap-1.5">
+            <div className="bg-ink-soft border border-line rounded-[var(--radius-panel)] p-3.5 space-y-1.5">
+              <label className="text-[11px] font-semibold text-info uppercase tracking-wider flex items-center gap-1.5">
                 <Smartphone className="w-3.5 h-3.5" />
-                <span>Opening M-Pesa (KES)</span>
+                <span>M-Pesa</span>
               </label>
               <input
                 type="number"
@@ -314,7 +327,7 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                 min="0"
                 value={openingMpesaBalance}
                 onChange={(e) => setOpeningMpesaBalance(e.target.value)}
-                className="w-full min-h-[44px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3.5 py-2 text-base font-bold font-mono text-content focus:outline-none tabular-nums"
+                className="w-full min-h-[44px] bg-surface-2 border border-line-strong focus:border-brand rounded-[var(--radius-control)] px-3.5 py-2 text-base font-bold font-mono text-content focus:outline-none tabular-nums"
               />
             </div>
           </div>
@@ -395,10 +408,18 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                   <div className="max-h-64 overflow-y-auto divide-y divide-line-soft border border-line rounded-xl bg-surface">
                     {filteredProducts.map((p) => {
                       if (isKegProduct(p)) {
-                        const cfg = getKegConfig(p);
-                        const sys = systemKeg[p.id] || { activeTankGrossKg: cfg.fullWeightKg, pendingTanks: 0 };
+                        const invOverride = inventory.find((i) => i.productId === p.id);
+                        const cfg = getKegConfig(p, invOverride);
+                        const sys = systemKeg[p.id] || {
+                          activeTankGrossKg: cfg.fullWeightKg,
+                          pendingTanks: 0,
+                          pendingTankList: [],
+                        };
                         const cur = kegCounts[p.id] || sys;
-                        const changed = cur.activeTankGrossKg !== sys.activeTankGrossKg || cur.pendingTanks !== sys.pendingTanks;
+                        const changed =
+                          cur.activeTankGrossKg !== sys.activeTankGrossKg ||
+                          cur.pendingTanks !== sys.pendingTanks ||
+                          cur.pendingTankList.length !== sys.pendingTankList.length;
                         return (
                           <div key={p.id} className="p-3 space-y-2">
                             <div className="flex items-start justify-between gap-2">
@@ -414,8 +435,8 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
+                            <div className="flex items-end gap-2">
+                              <div className="flex-1 min-w-0">
                                 <label className="text-[10px] font-mono uppercase text-muted">Open (kg)</label>
                                 <input
                                   type="number"
@@ -426,42 +447,65 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
                                   value={cur.activeTankGrossKg}
                                   onChange={(e) => {
                                     const val = parseFloat(e.target.value);
-                                    const nextGross = Number.isFinite(val) ? clampKegGrossKg(val, p) : cfg.emptyWeightKg;
+                                    const nextGross = Number.isFinite(val)
+                                      ? clampKegGrossKg(val, p, invOverride)
+                                      : cfg.emptyWeightKg;
                                     setKegCounts((prev) => ({
                                       ...prev,
                                       [p.id]: { ...cur, activeTankGrossKg: nextGross },
                                     }));
                                     setCounts((prev) => ({
                                       ...prev,
-                                      [p.id]: kegToCompatCount(nextGross, cur.pendingTanks, p),
+                                      [p.id]: kegToCompatCount(nextGross, cur.pendingTankList, p, invOverride),
                                     }));
                                   }}
                                   className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line-strong text-center font-mono text-sm font-bold text-content tabular-nums focus:outline-none focus:border-brand"
                                 />
                               </div>
-                              <div>
-                                <label className="text-[10px] font-mono uppercase text-muted">Pending Tanks</label>
-                                <input
-                                  type="number"
-                                  step="1"
-                                  inputMode="numeric"
-                                  min="0"
-                                  value={cur.pendingTanks}
-                                  onChange={(e) => {
-                                    const nextP = Math.max(0, Math.floor(parseFloat(e.target.value) || 0));
-                                    setKegCounts((prev) => ({
-                                      ...prev,
-                                      [p.id]: { ...cur, pendingTanks: nextP },
-                                    }));
-                                    setCounts((prev) => ({
-                                      ...prev,
-                                      [p.id]: kegToCompatCount(cur.activeTankGrossKg, nextP, p),
-                                    }));
-                                  }}
-                                  className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line-strong text-center font-mono text-sm font-bold text-content tabular-nums focus:outline-none focus:border-brand"
-                                />
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setAddKegProductId(p.id)}
+                                className="min-h-[44px] px-3.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-line hover:border-brand-line text-xs font-bold text-content flex items-center gap-1.5 cursor-pointer shrink-0"
+                              >
+                                <Plus className="w-3.5 h-3.5 text-brand" />
+                                <span>Add Keg{cur.pendingTankList.length > 0 ? ` (${cur.pendingTankList.length})` : ''}</span>
+                              </button>
                             </div>
+                            {cur.pendingTankList.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {cur.pendingTankList.map((tank) => (
+                                  <span
+                                    key={tank.id}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-tint border border-brand-line text-[11px] font-mono text-brand-strong tabular-nums"
+                                  >
+                                    <span>
+                                      {formatKegWeight(tank.fullWeightKg)}kg · KES{' '}
+                                      {p.kegPricingMode === 'PER_KG'
+                                        ? `${getKegConfig(p).sellingPricePerKg.toLocaleString()}/kg`
+                                        : tank.sellingPrice.toLocaleString()}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label="Remove queued keg"
+                                      onClick={() => {
+                                        const nextList = cur.pendingTankList.filter((t) => t.id !== tank.id);
+                                        setKegCounts((prev) => ({
+                                          ...prev,
+                                          [p.id]: { ...cur, pendingTanks: nextList.length, pendingTankList: nextList },
+                                        }));
+                                        setCounts((prev) => ({
+                                          ...prev,
+                                          [p.id]: kegToCompatCount(cur.activeTankGrossKg, nextList, p, invOverride),
+                                        }));
+                                      }}
+                                      className="text-muted hover:text-danger cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       }
@@ -619,20 +663,72 @@ export const ShiftOpeningWizard: React.FC<ShiftOpeningWizardProps> = ({
             )}
             <button
               type="submit"
-              className="flex-1 min-h-[50px] py-3.5 px-4 rounded-xl bg-brand hover:bg-brand-strong text-ink font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="flex-1 min-h-[50px] py-3.5 px-4 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>
                 {isRevision
-                  ? 'Save Opening Floats'
+                  ? 'Save'
                   : mismatchItems.length > 0
-                  ? `Flag ${mismatchItems.length} Mismatch & Start Shift`
-                  : 'Accept Opening Stock & Start Shift'}
+                  ? `Flag ${mismatchItems.length} & Start`
+                  : 'Start Shift'}
               </span>
             </button>
           </div>
         </form>
       </div>
+
+      {addKegProductId && (() => {
+        const prod = products.find((x) => x.id === addKegProductId);
+        if (!prod) return null;
+        const invOverride = inventory.find((i) => i.productId === prod.id);
+        const cur = kegCounts[prod.id] || systemKeg[prod.id] || {
+          activeTankGrossKg: getKegConfig(prod, invOverride).fullWeightKg,
+          pendingTanks: 0,
+          pendingTankList: [],
+        };
+        return (
+          <AddKegModal
+            product={prod}
+            currentGrossKg={cur.activeTankGrossKg}
+            queuedTanks={cur.pendingTankList}
+            onClose={() => setAddKegProductId(null)}
+            onAdd={(tank) => {
+              const newTank = normalizePendingTank(
+                {
+                  ...tank,
+                  id: `keg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  addedAt: new Date().toISOString(),
+                  addedBy: workerName,
+                },
+                prod,
+                workerName
+              );
+              const nextList = [...cur.pendingTankList, newTank];
+              setKegCounts((prev) => ({
+                ...prev,
+                [prod.id]: { ...cur, pendingTanks: nextList.length, pendingTankList: nextList },
+              }));
+              setCounts((prev) => ({
+                ...prev,
+                [prod.id]: kegToCompatCount(cur.activeTankGrossKg, nextList, prod, invOverride),
+              }));
+              setAddKegProductId(null);
+            }}
+            onRemoveQueued={(tankId) => {
+              const nextList = cur.pendingTankList.filter((t) => t.id !== tankId);
+              setKegCounts((prev) => ({
+                ...prev,
+                [prod.id]: { ...cur, pendingTanks: nextList.length, pendingTankList: nextList },
+              }));
+              setCounts((prev) => ({
+                ...prev,
+                [prod.id]: kegToCompatCount(cur.activeTankGrossKg, nextList, prod, invOverride),
+              }));
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

@@ -6,7 +6,7 @@ export const BusinessIdentityBadge: React.FC = () => {
 
   return (
     <div className="flex items-center gap-2 text-left select-none min-w-0">
-      <span className="text-sm font-bold tracking-tight text-white truncate max-w-[125px] sm:max-w-[260px]">
+      <span className="text-sm font-display font-bold tracking-tight text-content truncate max-w-[125px] sm:max-w-[260px]">
         {currentBiz.name}
       </span>
     </div>

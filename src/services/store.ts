@@ -5,6 +5,7 @@ import {
   User,
   Role,
   InventoryItem,
+  PendingKegTank,
   Shift,
   ShiftStockItem,
   Expense,
@@ -33,6 +34,7 @@ import {
   resolveClosingMakali,
   calculateMakaliSold,
   formatMakali,
+  formatMakaliDelta,
   makaliToCompatNumber,
 } from '../utils/makali';
 import {
@@ -46,6 +48,8 @@ import {
   resolveOpeningKeg,
   resolveCurrentKeg,
   calculateKegShiftSales,
+  normalizePendingTank,
+  getPendingTankList,
   KegStatus,
 } from '../utils/keg';
 import { authService } from './auth';
@@ -295,7 +299,7 @@ class StoreService {
             Object.keys(shiftsMap).forEach((biz) => {
               const list = shiftsMap[biz] || [];
               const active = list.filter((s) => s.status === 'ACTIVE' || s.status === 'OPENING_VERIFICATION');
-              const closed = list.filter((s) => s.status !== 'ACTIVE' && s.status !== 'OPENING_VERIFICATION')
+              const closed = list.filter((s) => s.status !== 'ACTIVE' && s.status !== 'OPENING_VERIFICATION' && s.status !== 'DISCARDED')
                                  .sort((a, b) => new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime())
                                  .slice(0, 5);
               shiftsMap[biz] = [...active, ...closed];
@@ -1250,8 +1254,9 @@ class StoreService {
         this.isRemoteMutating = false;
 
         // Bind live listener strictly to the active (or latest) shift's stock items
+        const visibleShifts = shifts.filter((s) => s.status !== 'DISCARDED');
         const targetShift =
-          shifts.find((s) => s.status === 'ACTIVE' || s.status === 'OPENING_VERIFICATION') || shifts[0];
+          visibleShifts.find((s) => s.status === 'ACTIVE' || s.status === 'OPENING_VERIFICATION') || visibleShifts[0];
         if (targetShift?.id && targetShift.id !== listeningShiftId) {
           listeningShiftId = targetShift.id;
           if (activeSsiUnsub) {
@@ -3178,9 +3183,14 @@ class StoreService {
           result.set(productId, {
             id: baseInv?.id || `inv-${bizId}-${productId}`,
             productId,
-            quantityOnHand: kegToCompatCount(kegState.activeTankGrossKg, kegState.pendingTanks, prod),
+            quantityOnHand: kegToCompatCount(kegState.activeTankGrossKg, kegState.pendingTankList, prod, ssi),
             activeTankGrossKg: kegState.activeTankGrossKg,
+            ...(ssi.activeTankFullKg !== undefined ? { activeTankFullKg: ssi.activeTankFullKg } : {}),
+            ...(ssi.activeTankEmptyKg !== undefined ? { activeTankEmptyKg: ssi.activeTankEmptyKg } : {}),
+            ...(ssi.activeTankSellingPrice !== undefined ? { activeTankSellingPrice: ssi.activeTankSellingPrice } : {}),
+            ...(ssi.activeTankBuyingPrice !== undefined ? { activeTankBuyingPrice: ssi.activeTankBuyingPrice } : {}),
             pendingTanks: kegState.pendingTanks,
+            pendingTankList: kegState.pendingTankList,
             updatedAt: (ssi as any).updatedAt || activeShift.updatedAt || activeShift.openedAt,
             source: 'ACTIVE_SHIFT',
             shiftId: activeShift.id,
@@ -3275,13 +3285,29 @@ class StoreService {
     this.triggerCloudSync();
   }
 
+  private getDiscardedShiftIds(): Set<string> {
+    const bizId = this.getCurrentBusinessId();
+    if (!bizId) return new Set();
+    const shiftsMap = this.get<Record<string, Shift[]>>(STORAGE_KEYS.SHIFTS_MAP, {});
+    const list = shiftsMap[bizId] || [];
+    return new Set(list.filter((s) => s.status === 'DISCARDED').map((s) => s.id));
+  }
+
+  public isDraftShift(shift?: Shift | null): boolean {
+    if (!shift) return false;
+    return shift.status !== 'CLOSED' && shift.status !== 'DISCARDED';
+  }
+
   public getShifts(): Shift[] {
     const bizId = this.getCurrentBusinessId();
     if (!bizId) return [];
     const shiftsMap = this.get<Record<string, Shift[]>>(STORAGE_KEYS.SHIFTS_MAP, {});
     const list = shiftsMap[bizId] || [];
     return list.filter(
-      (s) => s.shiftNumber !== 'SH-261022-676' && !s.shiftNumber?.includes('261022-676')
+      (s) =>
+        s.status !== 'DISCARDED' &&
+        s.shiftNumber !== 'SH-261022-676' &&
+        !s.shiftNumber?.includes('261022-676')
     );
   }
 
@@ -3295,6 +3321,205 @@ class StoreService {
       this.set(STORAGE_KEYS.SHIFTS_MAP, shiftsMap);
       this.notify();
     }
+  }
+
+  public discardDraftShift(shiftId: string, actorName?: string): boolean {
+    const bizId = this.getCurrentBusinessId();
+    if (!bizId || !shiftId) return false;
+
+    const shiftsMap = this.get<Record<string, Shift[]>>(STORAGE_KEYS.SHIFTS_MAP, {});
+    const rawShifts = shiftsMap[bizId] || [];
+    const shift = rawShifts.find((s) => s.id === shiftId);
+    if (!shift || shift.status === 'CLOSED' || shift.status === 'DISCARDED') {
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    const allSSIs = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
+    const shiftSSIs = allSSIs.filter((item) => item.shiftId === shiftId);
+    const products = this.getProducts(true);
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    // 1. Restore canonical pre-shift inventory so discarded drafts leave stock clean
+    const currentInventory = this.getInventory();
+    const invMap = new Map(currentInventory.map((i) => [i.productId, i]));
+    if (shift.openingInventorySnapshot && Object.keys(shift.openingInventorySnapshot).length > 0) {
+      Object.entries(shift.openingInventorySnapshot).forEach(([productId, snap]) => {
+        const existing = invMap.get(productId);
+        if (existing) {
+          existing.quantityOnHand = Number(snap.quantityOnHand) || 0;
+          if (snap.unitsOnHand !== undefined) existing.unitsOnHand = snap.unitsOnHand;
+          else delete existing.unitsOnHand;
+          if (snap.valueRemainder !== undefined) existing.valueRemainder = snap.valueRemainder;
+          else delete existing.valueRemainder;
+          if (snap.activeTankGrossKg !== undefined) existing.activeTankGrossKg = snap.activeTankGrossKg;
+          else delete existing.activeTankGrossKg;
+          if (snap.activeTankFullKg !== undefined) existing.activeTankFullKg = snap.activeTankFullKg;
+          else delete existing.activeTankFullKg;
+          if (snap.activeTankEmptyKg !== undefined) existing.activeTankEmptyKg = snap.activeTankEmptyKg;
+          else delete existing.activeTankEmptyKg;
+          if (snap.activeTankSellingPrice !== undefined) existing.activeTankSellingPrice = snap.activeTankSellingPrice;
+          else delete existing.activeTankSellingPrice;
+          if (snap.activeTankBuyingPrice !== undefined) existing.activeTankBuyingPrice = snap.activeTankBuyingPrice;
+          else delete existing.activeTankBuyingPrice;
+          if (snap.pendingTanks !== undefined) existing.pendingTanks = snap.pendingTanks;
+          else delete existing.pendingTanks;
+          if (snap.pendingTankList !== undefined) existing.pendingTankList = snap.pendingTankList;
+          else delete existing.pendingTankList;
+          existing.updatedAt = nowIso;
+        } else {
+          invMap.set(productId, {
+            id: `inv-${bizId}-${productId}`,
+            productId,
+            quantityOnHand: Number(snap.quantityOnHand) || 0,
+            ...(snap.unitsOnHand !== undefined ? { unitsOnHand: snap.unitsOnHand } : {}),
+            ...(snap.valueRemainder !== undefined ? { valueRemainder: snap.valueRemainder } : {}),
+            ...(snap.activeTankGrossKg !== undefined ? { activeTankGrossKg: snap.activeTankGrossKg } : {}),
+            ...(snap.activeTankFullKg !== undefined ? { activeTankFullKg: snap.activeTankFullKg } : {}),
+            ...(snap.activeTankEmptyKg !== undefined ? { activeTankEmptyKg: snap.activeTankEmptyKg } : {}),
+            ...(snap.activeTankSellingPrice !== undefined ? { activeTankSellingPrice: snap.activeTankSellingPrice } : {}),
+            ...(snap.activeTankBuyingPrice !== undefined ? { activeTankBuyingPrice: snap.activeTankBuyingPrice } : {}),
+            ...(snap.pendingTanks !== undefined ? { pendingTanks: snap.pendingTanks } : {}),
+            ...(snap.pendingTankList !== undefined ? { pendingTankList: snap.pendingTankList } : {}),
+            updatedAt: nowIso,
+          });
+        }
+      });
+    } else {
+      // Fallback for legacy active shifts opened before snapshot support
+      shiftSSIs.forEach((ssi) => {
+        const existing = invMap.get(ssi.productId);
+        const prod = productMap.get(ssi.productId);
+        const sysQty = Number(ssi.openingSystemCount ?? 0);
+        if (existing) {
+          existing.quantityOnHand = sysQty;
+          if (prod && isUnitPlusCashProduct(prod)) {
+            const m = decimalToMakali(sysQty, getMakaliUnitPrice(prod, ssi.sellingPrice));
+            existing.unitsOnHand = m.units;
+            existing.valueRemainder = m.remainderKes;
+          }
+          existing.updatedAt = nowIso;
+        }
+      });
+    }
+    this.saveCurrentInventory(Array.from(invMap.values()));
+
+    // 2. Delete draft stock additions locally and in Firestore
+    const allAdditions = this.get<StockAdditionRecord[]>(STORAGE_KEYS.STOCK_ADDITIONS, []);
+    const removedAdditions = allAdditions.filter((a) => a.shiftId === shiftId);
+    if (removedAdditions.length > 0) {
+      const remainingAdditions = allAdditions.filter((a) => a.shiftId !== shiftId);
+      const deletedIds = this.get<string[]>(STORAGE_KEYS.DELETED_STOCK_ADDITIONS, []);
+      removedAdditions.forEach((rec) => {
+        this.recordLocalModification(rec.id);
+        if (!deletedIds.includes(rec.id)) deletedIds.push(rec.id);
+        if (typeof window !== 'undefined' && db) {
+          void this.deleteFromFirestore(FIRESTORE_COLLECTIONS.STOCK_ADDITIONS, rec.id);
+        }
+      });
+      this.set(STORAGE_KEYS.DELETED_STOCK_ADDITIONS, deletedIds);
+      this.set(STORAGE_KEYS.STOCK_ADDITIONS, remainingAdditions);
+    }
+
+    // 3. Delete draft expenses locally and in Firestore
+    const allExpenses = this.get<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+    const removedExpenses = allExpenses.filter((e) => e.shiftId === shiftId);
+    if (removedExpenses.length > 0) {
+      const remainingExpenses = allExpenses.filter((e) => e.shiftId !== shiftId);
+      removedExpenses.forEach((rec) => {
+        this.recordLocalModification(rec.id);
+        if (typeof window !== 'undefined' && db) {
+          void this.deleteFromFirestore(FIRESTORE_COLLECTIONS.EXPENSES, rec.id);
+        }
+      });
+      this.set(STORAGE_KEYS.EXPENSES, remainingExpenses);
+    }
+
+    // 4. Resolve & hide any draft discrepancies flagged during this shift
+    const allDiscrepancies = this.get<Discrepancy[]>(STORAGE_KEYS.DISCREPANCIES, []);
+    const shiftDiscrepancies = allDiscrepancies.filter((d) => d.shiftId === shiftId);
+    if (shiftDiscrepancies.length > 0) {
+      shiftDiscrepancies.forEach((d) => {
+        const closedDisc: Discrepancy = {
+          ...d,
+          status: 'RESOLVED',
+          ownerNotes: `Auto-cleared: draft shift ${shift.shiftNumber} discarded.`,
+          updatedAt: nowIso,
+        };
+        this.recordLocalModification(d.id);
+        this.saveToFirestore(FIRESTORE_COLLECTIONS.DISCREPANCIES, d.id, closedDisc);
+      });
+      this.set(
+        STORAGE_KEYS.DISCREPANCIES,
+        allDiscrepancies.filter((d) => d.shiftId !== shiftId)
+      );
+    }
+
+    // 5. Drop draft shift stock items, movements, and handover draft
+    if (shiftSSIs.length > 0) {
+      this.set(
+        STORAGE_KEYS.SHIFT_STOCK_ITEMS,
+        allSSIs.filter((item) => item.shiftId !== shiftId)
+      );
+    }
+    const allMovements = this.get<StockMovement[]>(STORAGE_KEYS.STOCK_MOVEMENTS, []);
+    if (allMovements.some((m) => m.shiftId === shiftId)) {
+      this.set(
+        STORAGE_KEYS.STOCK_MOVEMENTS,
+        allMovements.filter((m) => m.shiftId !== shiftId)
+      );
+    }
+    this.clearHandoverDraft(shiftId);
+
+    // 6. Drop any queued offline ops targeting this discarded shift
+    const queue = this.get<Array<{ id?: string; operationName?: string; payload?: any }>>(STORAGE_KEYS.OFFLINE_QUEUE, []);
+    if (queue.length > 0) {
+      const cleanedQueue = queue.filter((op) => {
+        const p = op?.payload;
+        if (!p || typeof p !== 'object') return true;
+        if (p.shiftId === shiftId) return false;
+        if (p.docId === shiftId) return false;
+        if (p.data && p.data.shiftId === shiftId) return false;
+        return true;
+      });
+      if (cleanedQueue.length !== queue.length) {
+        this.set(STORAGE_KEYS.OFFLINE_QUEUE, cleanedQueue, false);
+      }
+    }
+
+    // 7. Clear one-time transfer code if bound to this discarded draft
+    const businesses = this.getBusinesses();
+    const targetB = businesses.find((b) => b.id === bizId);
+    if (targetB && targetB.activeShiftId === shiftId) {
+      targetB.activeShiftTransferCode = undefined;
+      targetB.activeShiftId = undefined;
+      this.set(STORAGE_KEYS.BUSINESSES, businesses);
+    }
+
+    // 8. Mark shift DISCARDED in local state and Firestore so all devices exit cleanly
+    shift.status = 'DISCARDED';
+    shift.isDraft = false;
+    shift.discardedAt = nowIso;
+    shift.discardedBy = actorName || shift.workerName;
+    shift.updatedAt = nowIso;
+    delete shift.openingInventorySnapshot;
+
+    this.recordLocalModification(shift.id);
+    shiftsMap[bizId] = rawShifts;
+    this.set(STORAGE_KEYS.SHIFTS_MAP, shiftsMap);
+    this.saveToFirestore(FIRESTORE_COLLECTIONS.SHIFTS, shift.id, { ...shift, businessId: bizId });
+
+    this.addEvent({
+      type: 'SHIFT_DISCARDED',
+      title: 'Draft Shift Discarded',
+      description: `${shift.discardedBy} discarded draft shift ${shift.shiftNumber}. Stock restored to opening.`,
+      actorName: shift.discardedBy,
+      severity: 'WARNING',
+    });
+
+    this.notify();
+    this.triggerCloudSync();
+    return true;
   }
 
   public getActiveShift(): Shift | undefined {
@@ -3392,20 +3617,27 @@ class StoreService {
   public getExpenses(shiftId?: string): Expense[] {
     const expenses = this.get<Expense[]>(STORAGE_KEYS.EXPENSES, []);
     const bizId = this.getCurrentBusinessId();
-    const scoped = bizId ? expenses.filter((e) => !e.businessId || e.businessId === bizId) : expenses;
+    const discardedIds = this.getDiscardedShiftIds();
+    const scoped = expenses.filter(
+      (e) => (!bizId || !e.businessId || e.businessId === bizId) && !discardedIds.has(e.shiftId)
+    );
     return shiftId ? scoped.filter((e) => e.shiftId === shiftId) : scoped;
   }
 
   public getStockMovements(shiftId?: string): StockMovement[] {
     const movements = this.get<StockMovement[]>(STORAGE_KEYS.STOCK_MOVEMENTS, []);
-    return shiftId ? movements.filter((m) => m.shiftId === shiftId) : movements;
+    const discardedIds = this.getDiscardedShiftIds();
+    const scoped = movements.filter((m) => !discardedIds.has(m.shiftId));
+    return shiftId ? scoped.filter((m) => m.shiftId === shiftId) : scoped;
   }
 
   public getDiscrepancies(filter?: { status?: string }): Discrepancy[] {
     const discrepancies = this.get<Discrepancy[]>(STORAGE_KEYS.DISCREPANCIES, []);
     const bizId = this.getCurrentBusinessId();
-    const scoped =
-      bizId ? discrepancies.filter((d) => !d.businessId || d.businessId === bizId) : discrepancies;
+    const discardedIds = this.getDiscardedShiftIds();
+    const scoped = discrepancies.filter(
+      (d) => (!bizId || !d.businessId || d.businessId === bizId) && !discardedIds.has(d.shiftId)
+    );
     if (filter?.status) {
       return scoped.filter((d) => d.status === filter.status);
     }
@@ -3490,16 +3722,15 @@ class StoreService {
     if (isKeg) {
       const grossKg =
         params.closingGrossWeightKg !== undefined
-          ? clampKegGrossKg(params.closingGrossWeightKg, product)
+          ? clampKegGrossKg(params.closingGrossWeightKg, product, ssi)
           : resolveCurrentKeg(ssi, product).activeTankGrossKg;
-      const curPending =
-        ssi.pendingTanks !== undefined
-          ? Math.max(0, Math.floor(Number(ssi.pendingTanks) || 0))
-          : resolveOpeningKeg(ssi, product).pendingTanks;
+      const curList = getPendingTankList(ssi, product);
+      const curPending = curList.length;
       const kegSales = calculateKegShiftSales(ssi, product, grossKg);
       ssi.closingGrossWeightKg = grossKg;
       ssi.pendingTanks = curPending;
-      ssi.closingPhysicalCount = kegToCompatCount(grossKg, curPending, product);
+      ssi.pendingTankList = curList;
+      ssi.closingPhysicalCount = kegToCompatCount(grossKg, curList, product, ssi);
       ssi.recordedSales = kegSales.soldTankFraction;
       ssi.expectedSalesValue = kegSales.revenue;
     } else if (isMakali) {
@@ -3791,7 +4022,7 @@ class StoreService {
     openingMpesaBalance: number;
     physicalCounts: Record<string, number>;
     measuredCounts?: Record<string, { units: number; remainderKes: number }>;
-    kegCounts?: Record<string, { activeTankGrossKg: number; pendingTanks: number }>;
+    kegCounts?: Record<string, { activeTankGrossKg: number; pendingTanks: number; pendingTankList?: PendingKegTank[] }>;
     inconsistencyNote?: string;
   }): Shift {
     this.queueOfflineOperation('openShift', params);
@@ -3812,6 +4043,21 @@ class StoreService {
     const prevAttendant = lastClosedShift ? lastClosedShift.workerName : 'Previous Attendant';
     const discrepancies = this.get<Discrepancy[]>(STORAGE_KEYS.DISCREPANCIES, []);
     const currentBizId = this.getCurrentBusinessId();
+    const openingInventorySnapshot: NonNullable<Shift['openingInventorySnapshot']> = {};
+    currentInventory.forEach((inv) => {
+      openingInventorySnapshot[inv.productId] = {
+        quantityOnHand: Number(inv.quantityOnHand) || 0,
+        ...(inv.unitsOnHand !== undefined ? { unitsOnHand: inv.unitsOnHand } : {}),
+        ...(inv.valueRemainder !== undefined ? { valueRemainder: inv.valueRemainder } : {}),
+        ...(inv.activeTankGrossKg !== undefined ? { activeTankGrossKg: inv.activeTankGrossKg } : {}),
+        ...(inv.activeTankFullKg !== undefined ? { activeTankFullKg: inv.activeTankFullKg } : {}),
+        ...(inv.activeTankEmptyKg !== undefined ? { activeTankEmptyKg: inv.activeTankEmptyKg } : {}),
+        ...(inv.activeTankSellingPrice !== undefined ? { activeTankSellingPrice: inv.activeTankSellingPrice } : {}),
+        ...(inv.activeTankBuyingPrice !== undefined ? { activeTankBuyingPrice: inv.activeTankBuyingPrice } : {}),
+        ...(inv.pendingTanks !== undefined ? { pendingTanks: inv.pendingTanks } : {}),
+        ...(inv.pendingTankList !== undefined ? { pendingTankList: inv.pendingTankList } : {}),
+      };
+    });
 
     products.forEach((product) => {
       const inv = currentInventory.find((i) => i.productId === product.id);
@@ -3823,11 +4069,21 @@ class StoreService {
       const explicitKeg = isKeg ? params.kegCounts?.[product.id] : undefined;
       const physKeg = isKeg
         ? (explicitKeg
-            ? {
-                activeTankGrossKg: clampKegGrossKg(explicitKeg.activeTankGrossKg, product),
-                pendingTanks: Math.max(0, Math.floor(Number(explicitKeg.pendingTanks) || 0)),
-              }
-            : { activeTankGrossKg: sysKeg!.activeTankGrossKg, pendingTanks: sysKeg!.pendingTanks })
+            ? (() => {
+                const list = Array.isArray(explicitKeg.pendingTankList)
+                  ? explicitKeg.pendingTankList.map((t) => normalizePendingTank(t, product, params.workerName))
+                  : getPendingTankList({ pendingTanks: explicitKeg.pendingTanks }, product);
+                return {
+                  activeTankGrossKg: clampKegGrossKg(explicitKeg.activeTankGrossKg, product, inv),
+                  pendingTanks: list.length,
+                  pendingTankList: list,
+                };
+              })()
+            : {
+                activeTankGrossKg: sysKeg!.activeTankGrossKg,
+                pendingTanks: sysKeg!.pendingTanks,
+                pendingTankList: sysKeg!.pendingTankList,
+              })
         : null;
       const sysMakali = isMakali
         ? (inv && (inv.unitsOnHand !== undefined || inv.valueRemainder !== undefined)
@@ -3844,16 +4100,19 @@ class StoreService {
         : null;
 
       const physicalCount = isKeg
-        ? kegToCompatCount(physKeg!.activeTankGrossKg, physKeg!.pendingTanks, product)
+        ? kegToCompatCount(physKeg!.activeTankGrossKg, physKeg!.pendingTankList, product, inv)
         : isMakali
         ? makaliToCompatNumber(physMakali!.totalKes, makaliPrice)
         : (params.physicalCounts[product.id] !== undefined
             ? params.physicalCounts[product.id]
             : systemCount);
 
+      const physKegPendingNet = physKeg
+        ? physKeg.pendingTankList.reduce((sum, t) => sum + t.netWeightKg, 0)
+        : 0;
       const diff = isKeg
-        ? (getKegNetKg(physKeg!.activeTankGrossKg, product) + physKeg!.pendingTanks * getKegConfig(product).netPerTank) -
-          (sysKeg!.netKg + sysKeg!.pendingTanks * getKegConfig(product).netPerTank)
+        ? (getKegNetKg(physKeg!.activeTankGrossKg, product, inv) + physKegPendingNet) -
+          (sysKeg!.netKg + sysKeg!.pendingNetKg)
         : isMakali
         ? (physMakali!.totalKes - sysMakali!.totalKes)
         : (physicalCount - systemCount);
@@ -3947,10 +4206,18 @@ class StoreService {
           ? {
               openingTankGrossKg: physKeg!.activeTankGrossKg,
               openingPendingTanks: physKeg!.pendingTanks,
+              openingPendingTankList: physKeg!.pendingTankList,
+              ...(inv?.activeTankFullKg !== undefined ? { activeTankFullKg: inv.activeTankFullKg } : {}),
+              ...(inv?.activeTankEmptyKg !== undefined ? { activeTankEmptyKg: inv.activeTankEmptyKg } : {}),
+              ...(inv?.activeTankSellingPrice !== undefined ? { activeTankSellingPrice: inv.activeTankSellingPrice } : {}),
+              ...(inv?.activeTankBuyingPrice !== undefined ? { activeTankBuyingPrice: inv.activeTankBuyingPrice } : {}),
               closingGrossWeightKg: physKeg!.activeTankGrossKg,
               pendingTanks: physKeg!.pendingTanks,
+              pendingTankList: physKeg!.pendingTankList,
               tanksSwitchedCount: 0,
               tanksFinishedSoldKg: 0,
+              tanksFinishedRevenue: 0,
+              tanksFinishedCogs: 0,
             }
           : {}),
         openingVerified: true,
@@ -3994,6 +4261,11 @@ class StoreService {
         if (isKeg) {
           existing.activeTankGrossKg = ssi.openingTankGrossKg;
           existing.pendingTanks = ssi.openingPendingTanks ?? 0;
+          existing.pendingTankList = ssi.openingPendingTankList || [];
+          if (ssi.activeTankFullKg !== undefined) existing.activeTankFullKg = ssi.activeTankFullKg;
+          if (ssi.activeTankEmptyKg !== undefined) existing.activeTankEmptyKg = ssi.activeTankEmptyKg;
+          if (ssi.activeTankSellingPrice !== undefined) existing.activeTankSellingPrice = ssi.activeTankSellingPrice;
+          if (ssi.activeTankBuyingPrice !== undefined) existing.activeTankBuyingPrice = ssi.activeTankBuyingPrice;
         }
         existing.updatedAt = new Date().toISOString();
       } else {
@@ -4011,6 +4283,11 @@ class StoreService {
             ? {
                 activeTankGrossKg: ssi.openingTankGrossKg,
                 pendingTanks: ssi.openingPendingTanks ?? 0,
+                pendingTankList: ssi.openingPendingTankList || [],
+                ...(ssi.activeTankFullKg !== undefined ? { activeTankFullKg: ssi.activeTankFullKg } : {}),
+                ...(ssi.activeTankEmptyKg !== undefined ? { activeTankEmptyKg: ssi.activeTankEmptyKg } : {}),
+                ...(ssi.activeTankSellingPrice !== undefined ? { activeTankSellingPrice: ssi.activeTankSellingPrice } : {}),
+                ...(ssi.activeTankBuyingPrice !== undefined ? { activeTankBuyingPrice: ssi.activeTankBuyingPrice } : {}),
               }
             : {}),
           updatedAt: new Date().toISOString(),
@@ -4055,6 +4332,8 @@ class StoreService {
       previousShiftId: lastClosedShift?.id,
       previousWorkerName: lastClosedShift?.workerName,
       handoverMismatchCount,
+      isDraft: true,
+      openingInventorySnapshot,
     };
 
     this.recordLocalModification(shiftId);
@@ -4111,7 +4390,9 @@ class StoreService {
   public recordStockAdjustment(params: {
     shiftId: string;
     productId: string;
-    quantity: number;
+    quantity?: number;
+    units?: number;
+    valueRemainder?: number;
     type?: 'ADD' | 'REDUCE';
     reason?: string;
     workerName?: string;
@@ -4123,10 +4404,42 @@ class StoreService {
     const product = this.getProducts().find((p) => p.id === params.productId);
     if (!product) throw new Error('Product not found.');
 
-    const isReduce = params.type === 'REDUCE' || Number(params.quantity) < 0;
-    const rawQty = Math.abs(Number(params.quantity));
-    if (rawQty <= 0) throw new Error('Quantity must be greater than 0.');
+    const isMakali = isUnitPlusCashProduct(product);
+    const makaliPrice = getMakaliUnitPrice(product);
+    const hasMakaliFields =
+      isMakali && (params.units !== undefined || params.valueRemainder !== undefined);
+
+    const signedFallbackQty = Number(params.quantity ?? 0);
+    const isReduce =
+      params.type === 'REDUCE' ||
+      (!hasMakaliFields && signedFallbackQty < 0) ||
+      (hasMakaliFields && (Number(params.units ?? 0) < 0 || Number(params.valueRemainder ?? 0) < 0));
+
+    let rawQty = Math.abs(signedFallbackQty);
+    let makaliDelta: { units: number; remainderKes: number; totalKes: number } | null = null;
+    if (isMakali) {
+      if (hasMakaliFields) {
+        const u = Math.max(0, Math.floor(Math.abs(Number(params.units ?? 0) || 0)));
+        const rem = Math.max(0, Math.round(Math.abs(Number(params.valueRemainder ?? 0) || 0)));
+        makaliDelta = normalizeMakali(u, rem, makaliPrice);
+        if (makaliDelta.totalKes <= 0) {
+          throw new Error('Enter units or KES value greater than 0.');
+        }
+        rawQty = makaliToCompatNumber(makaliDelta.totalKes, makaliPrice);
+      } else {
+        if (rawQty <= 0) throw new Error('Quantity must be greater than 0.');
+        makaliDelta = decimalToMakali(rawQty, makaliPrice);
+      }
+    } else if (rawQty <= 0) {
+      throw new Error('Quantity must be greater than 0.');
+    }
+
     const effectiveQty = isReduce ? -rawQty : rawQty;
+    const effectiveDeltaKes = makaliDelta
+      ? isReduce
+        ? -makaliDelta.totalKes
+        : makaliDelta.totalKes
+      : 0;
 
     // Verify reduction does not make counter stock negative
     const allSSIs = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
@@ -4142,30 +4455,37 @@ class StoreService {
       allSSIs.push(ssi);
     }
 
-    const currentCounterStock =
-      Number(ssi.openingPhysicalCount || 0) +
-      Number(ssi.additions || 0) +
-      Number(ssi.transfersIn || 0) -
-      Number(ssi.transfersOut || 0) -
-      Number(ssi.damages || 0) +
-      Number(ssi.ownerAdjustments || 0);
+    if (isMakali && makaliDelta) {
+      const availM = resolveAvailableMakali(ssi, product);
+      if (isReduce && makaliDelta.totalKes > availM.totalKes) {
+        throw new Error(
+          `Cannot subtract ${formatMakali(makaliDelta.units, makaliDelta.remainderKes, makaliPrice, product)}. Only ${formatMakali(availM.units, availM.remainderKes, makaliPrice, product)} available.`
+        );
+      }
+    } else {
+      const currentCounterStock =
+        Number(ssi.openingPhysicalCount || 0) +
+        Number(ssi.additions || 0) +
+        Number(ssi.transfersIn || 0) -
+        Number(ssi.transfersOut || 0) -
+        Number(ssi.damages || 0) +
+        Number(ssi.ownerAdjustments || 0);
 
-    if (isReduce && rawQty > currentCounterStock) {
-      throw new Error(`Cannot reduce ${rawQty} ${product.unit.toLowerCase()}s. Current counter stock is only ${currentCounterStock}.`);
+      if (isReduce && rawQty > currentCounterStock) {
+        throw new Error(`Cannot reduce ${rawQty} ${product.unit.toLowerCase()}s. Current counter stock is only ${currentCounterStock}.`);
+      }
     }
 
-    const isMakali = isUnitPlusCashProduct(product);
-    const makaliPrice = getMakaliUnitPrice(product);
     const nowIso = new Date().toISOString();
 
     // Apply to SSI additions
     (ssi as any).updatedAt = nowIso;
     ssi.additions = (ssi.additions || 0) + effectiveQty;
     if (ssi.closingPhysicalCount !== undefined && ssi.closingPhysicalCount !== null) {
-      if (isMakali) {
+      if (isMakali && makaliDelta) {
         const curClose = resolveClosingMakali(ssi, product);
         const nextClose = kesToMakali(
-          Math.max(0, curClose.totalKes + Math.round(effectiveQty * makaliPrice)),
+          Math.max(0, curClose.totalKes + effectiveDeltaKes),
           makaliPrice
         );
         ssi.closingUnits = nextClose.units;
@@ -4181,12 +4501,12 @@ class StoreService {
 
     // Apply to bar inventory
     if (invItem) {
-      if (isMakali) {
+      if (isMakali && makaliDelta) {
         const curInv = invItem.unitsOnHand !== undefined || invItem.valueRemainder !== undefined
           ? normalizeMakali(invItem.unitsOnHand ?? 0, invItem.valueRemainder ?? 0, makaliPrice)
           : decimalToMakali(invItem.quantityOnHand || 0, makaliPrice);
         const nextInv = kesToMakali(
-          Math.max(0, curInv.totalKes + Math.round(effectiveQty * makaliPrice)),
+          Math.max(0, curInv.totalKes + effectiveDeltaKes),
           makaliPrice
         );
         invItem.unitsOnHand = nextInv.units;
@@ -4199,6 +4519,10 @@ class StoreService {
       this.saveCurrentInventory(currentInventory);
     }
 
+    const adjDisplayLabel = makaliDelta
+      ? formatMakali(makaliDelta.units, makaliDelta.remainderKes, makaliPrice, product)
+      : `${rawQty}`;
+
     // Log movement
     const movements = this.get<StockMovement[]>(STORAGE_KEYS.STOCK_MOVEMENTS, []);
     movements.unshift({
@@ -4210,14 +4534,10 @@ class StoreService {
       quantity: effectiveQty,
       unitPrice: product.sellingPrice,
       timestamp: nowIso,
-      note: isMakali
-        ? (() => {
-            const d = decimalToMakali(rawQty, makaliPrice);
-            const label = formatMakali(d.units, d.remainderKes, makaliPrice, product);
-            return isReduce
-              ? `Reduced stock: -${label} (KES ${d.totalKes.toLocaleString()}) (${params.reason || 'Returned / Recount'}).`
-              : `Restocked stock: +${label} (KES ${d.totalKes.toLocaleString()}) (${params.source || 'Central Storekeeper'}).`;
-          })()
+      note: makaliDelta
+        ? isReduce
+          ? `Reduced stock: -${adjDisplayLabel} (KES ${makaliDelta.totalKes.toLocaleString()}) (${params.reason || 'Returned / Recount'}).`
+          : `Restocked stock: +${adjDisplayLabel} (KES ${makaliDelta.totalKes.toLocaleString()}) (${params.source || 'Central Storekeeper'}).`
         : isReduce
         ? `Reduced stock: -${rawQty} units (${params.reason || 'Returned / Recount'}).`
         : `Restocked stock: +${rawQty} units (${params.source || 'Central Storekeeper'}).`,
@@ -4234,6 +4554,12 @@ class StoreService {
       productId: params.productId,
       productName: product.name,
       quantity: effectiveQty,
+      ...(makaliDelta
+        ? {
+            units: makaliDelta.units,
+            valueRemainder: makaliDelta.remainderKes,
+          }
+        : {}),
       adjustmentType: isReduce ? 'REDUCE' : 'ADD',
       reason: params.reason || '',
       workerName,
@@ -4257,12 +4583,6 @@ class StoreService {
     }
 
     // Report directly to owner in events audit
-    const adjDisplayLabel = isMakali
-      ? (() => {
-          const d = decimalToMakali(rawQty, makaliPrice);
-          return formatMakali(d.units, d.remainderKes, makaliPrice, product);
-        })()
-      : `${rawQty}`;
     this.addEvent({
       type: 'ADDITION_RECORDED',
       title: isReduce ? `Stock Reduced: -${adjDisplayLabel} ${product.name}` : `Stock Restock: +${adjDisplayLabel} ${product.name}`,
@@ -4280,7 +4600,9 @@ class StoreService {
   public recordStockAddition(params: {
     shiftId: string;
     productId: string;
-    quantity: number;
+    quantity?: number;
+    units?: number;
+    valueRemainder?: number;
     workerName?: string;
     source?: string;
     note?: string;
@@ -4293,8 +4615,10 @@ class StoreService {
 
   public getStockAdditions(shiftId?: string): StockAdditionRecord[] {
     const list = this.get<StockAdditionRecord[]>(STORAGE_KEYS.STOCK_ADDITIONS, []);
-    if (shiftId) return list.filter((a) => a.shiftId === shiftId);
-    return list;
+    const discardedIds = this.getDiscardedShiftIds();
+    const scoped = list.filter((a) => !discardedIds.has(a.shiftId));
+    if (shiftId) return scoped.filter((a) => a.shiftId === shiftId);
+    return scoped;
   }
 
   public saveAndLockStockAddition(additionId: string, ownerName: string): boolean {
@@ -4405,10 +4729,30 @@ class StoreService {
     }
 
     // Revert bar inventory
+    const product = this.getProducts().find((p) => p.id === record.productId);
+    const isMakali = isUnitPlusCashProduct(product);
+    const makaliPrice = getMakaliUnitPrice(product);
+    const recordDeltaKes = isMakali
+      ? ((record.quantity < 0 || record.adjustmentType === 'REDUCE' ? -1 : 1) *
+          (record.units !== undefined || record.valueRemainder !== undefined
+            ? normalizeMakali(Math.abs(record.units ?? 0), Math.abs(record.valueRemainder ?? 0), makaliPrice).totalKes
+            : decimalToMakali(Math.abs(record.quantity || 0), makaliPrice).totalKes))
+      : 0;
+
     const currentInventory = this.getInventory();
     const inv = currentInventory.find((i) => i.productId === record.productId);
     if (inv) {
-      inv.quantityOnHand = Math.max(0, inv.quantityOnHand - record.quantity);
+      if (isMakali) {
+        const curInv = inv.unitsOnHand !== undefined || inv.valueRemainder !== undefined
+          ? normalizeMakali(inv.unitsOnHand ?? 0, inv.valueRemainder ?? 0, makaliPrice)
+          : decimalToMakali(inv.quantityOnHand || 0, makaliPrice);
+        const nextInv = kesToMakali(Math.max(0, curInv.totalKes - recordDeltaKes), makaliPrice);
+        inv.unitsOnHand = nextInv.units;
+        inv.valueRemainder = nextInv.remainderKes;
+        inv.quantityOnHand = makaliToCompatNumber(nextInv.totalKes, makaliPrice);
+      } else {
+        inv.quantityOnHand = Math.max(0, inv.quantityOnHand - record.quantity);
+      }
       inv.updatedAt = new Date().toISOString();
       this.saveCurrentInventory(currentInventory);
     }
@@ -4425,9 +4769,17 @@ class StoreService {
         .filter((a) => a.shiftId === record.shiftId && a.productId === record.productId)
         .reduce((sum, a) => sum + Number(a.quantity || 0), 0);
       ssi.additions = newTotalAdded;
-      const available = Number(ssi.openingPhysicalCount || 0) + Number(ssi.additions || 0) + Number(ssi.transfersIn || 0) - Number(ssi.transfersOut || 0) - Number(ssi.damages || 0) + Number(ssi.ownerAdjustments || 0);
-      if (ssi.closingPhysicalCount !== undefined) {
-        ssi.recordedSales = Math.round(Math.max(0, available - ssi.closingPhysicalCount) * 100) / 100;
+      if (isMakali && ssi.closingPhysicalCount !== undefined) {
+        const curClose = resolveClosingMakali(ssi, product);
+        const nextClose = kesToMakali(Math.max(0, curClose.totalKes - recordDeltaKes), makaliPrice);
+        ssi.closingUnits = nextClose.units;
+        ssi.closingValueRemainder = nextClose.remainderKes;
+        ssi.closingPhysicalCount = makaliToCompatNumber(nextClose.totalKes, makaliPrice);
+      } else {
+        const available = Number(ssi.openingPhysicalCount || 0) + Number(ssi.additions || 0) + Number(ssi.transfersIn || 0) - Number(ssi.transfersOut || 0) - Number(ssi.damages || 0) + Number(ssi.ownerAdjustments || 0);
+        if (ssi.closingPhysicalCount !== undefined) {
+          ssi.recordedSales = Math.round(Math.max(0, available - ssi.closingPhysicalCount) * 100) / 100;
+        }
       }
       (ssi as any).updatedAt = new Date().toISOString();
       this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs);
@@ -4447,11 +4799,14 @@ class StoreService {
     }
 
     const isReduction = record.quantity < 0 || record.adjustmentType === 'REDUCE';
+    const revertLabel = isMakali
+      ? formatMakaliDelta(record.quantity, makaliPrice, record.units, record.valueRemainder, product)
+      : `${isReduction ? '-' : '+'}${Math.abs(record.quantity)}`;
     this.addEvent({
       type: 'INFO',
       title: isReduction
-        ? `Stock Reduction Removed: Restored +${Math.abs(record.quantity)} ${record.productName}`
-        : `Stock Addition Removed: Reverted -${record.quantity} ${record.productName}`,
+        ? `Stock Reduction Removed: ${revertLabel} ${record.productName}`
+        : `Stock Addition Removed: ${revertLabel} ${record.productName}`,
       description: `Stock event was removed. Counter stock updated.`,
       actorName: 'Counter Attendant',
       severity: 'INFO',
@@ -4462,14 +4817,55 @@ class StoreService {
     return true;
   }
 
-  public updateStockAddition(additionId: string, updates: { quantity: number; reason?: string }): boolean {
+  public updateStockAddition(
+    additionId: string,
+    updates: { quantity?: number; units?: number; valueRemainder?: number; reason?: string }
+  ): boolean {
     const additions = this.get<StockAdditionRecord[]>(STORAGE_KEYS.STOCK_ADDITIONS, []);
     const record = additions.find((a) => a.id === additionId);
     if (!record) return false;
 
+    const product = this.getProducts().find((p) => p.id === record.productId);
+    const isMakali = isUnitPlusCashProduct(product);
+    const makaliPrice = getMakaliUnitPrice(product);
     const oldQty = Number(record.quantity || 0);
-    const newQty = Number(updates.quantity);
+    const oldDeltaKes = isMakali
+      ? ((oldQty < 0 || record.adjustmentType === 'REDUCE' ? -1 : 1) *
+          (record.units !== undefined || record.valueRemainder !== undefined
+            ? normalizeMakali(Math.abs(record.units ?? 0), Math.abs(record.valueRemainder ?? 0), makaliPrice).totalKes
+            : decimalToMakali(Math.abs(oldQty), makaliPrice).totalKes))
+      : 0;
+
+    let newQty = Number(updates.quantity ?? oldQty);
+    let newDeltaKes = oldDeltaKes;
+    if (isMakali) {
+      if (updates.units !== undefined || updates.valueRemainder !== undefined) {
+        const isReduceUpdate =
+          updates.quantity !== undefined
+            ? Number(updates.quantity) < 0
+            : oldQty < 0 || record.adjustmentType === 'REDUCE';
+        const norm = normalizeMakali(
+          Math.max(0, Math.floor(Math.abs(Number(updates.units ?? 0) || 0))),
+          Math.max(0, Math.round(Math.abs(Number(updates.valueRemainder ?? 0) || 0))),
+          makaliPrice
+        );
+        if (norm.totalKes <= 0) return false;
+        newDeltaKes = isReduceUpdate ? -norm.totalKes : norm.totalKes;
+        newQty = isReduceUpdate
+          ? -makaliToCompatNumber(norm.totalKes, makaliPrice)
+          : makaliToCompatNumber(norm.totalKes, makaliPrice);
+        record.units = norm.units;
+        record.valueRemainder = norm.remainderKes;
+      } else {
+        const norm = decimalToMakali(Math.abs(newQty), makaliPrice);
+        newDeltaKes = newQty < 0 ? -norm.totalKes : norm.totalKes;
+        record.units = norm.units;
+        record.valueRemainder = norm.remainderKes;
+      }
+    }
+
     const diff = newQty - oldQty;
+    const diffKes = newDeltaKes - oldDeltaKes;
     const nowIso = new Date().toISOString();
 
     record.quantity = newQty;
@@ -4486,7 +4882,17 @@ class StoreService {
     const currentInventory = this.getInventory();
     const inv = currentInventory.find((i) => i.productId === record.productId);
     if (inv) {
-      inv.quantityOnHand = Math.max(0, inv.quantityOnHand + diff);
+      if (isMakali) {
+        const curInv = inv.unitsOnHand !== undefined || inv.valueRemainder !== undefined
+          ? normalizeMakali(inv.unitsOnHand ?? 0, inv.valueRemainder ?? 0, makaliPrice)
+          : decimalToMakali(inv.quantityOnHand || 0, makaliPrice);
+        const nextInv = kesToMakali(Math.max(0, curInv.totalKes + diffKes), makaliPrice);
+        inv.unitsOnHand = nextInv.units;
+        inv.valueRemainder = nextInv.remainderKes;
+        inv.quantityOnHand = makaliToCompatNumber(nextInv.totalKes, makaliPrice);
+      } else {
+        inv.quantityOnHand = Math.max(0, inv.quantityOnHand + diff);
+      }
       inv.updatedAt = nowIso;
       this.saveCurrentInventory(currentInventory);
     }
@@ -4499,9 +4905,17 @@ class StoreService {
         .filter((a) => a.shiftId === record.shiftId && a.productId === record.productId)
         .reduce((sum, a) => sum + Number(a.quantity || 0), 0);
       ssi.additions = newTotalAdded;
-      const available = Number(ssi.openingPhysicalCount || 0) + Number(ssi.additions || 0) + Number(ssi.transfersIn || 0) - Number(ssi.transfersOut || 0) - Number(ssi.damages || 0) + Number(ssi.ownerAdjustments || 0);
-      if (ssi.closingPhysicalCount !== undefined) {
-        ssi.recordedSales = Math.round(Math.max(0, available - ssi.closingPhysicalCount) * 100) / 100;
+      if (isMakali && ssi.closingPhysicalCount !== undefined) {
+        const curClose = resolveClosingMakali(ssi, product);
+        const nextClose = kesToMakali(Math.max(0, curClose.totalKes + diffKes), makaliPrice);
+        ssi.closingUnits = nextClose.units;
+        ssi.closingValueRemainder = nextClose.remainderKes;
+        ssi.closingPhysicalCount = makaliToCompatNumber(nextClose.totalKes, makaliPrice);
+      } else {
+        const available = Number(ssi.openingPhysicalCount || 0) + Number(ssi.additions || 0) + Number(ssi.transfersIn || 0) - Number(ssi.transfersOut || 0) - Number(ssi.damages || 0) + Number(ssi.ownerAdjustments || 0);
+        if (ssi.closingPhysicalCount !== undefined) {
+          ssi.recordedSales = Math.round(Math.max(0, available - ssi.closingPhysicalCount) * 100) / 100;
+        }
       }
       (ssi as any).updatedAt = nowIso;
       this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs);
@@ -4808,6 +5222,8 @@ class StoreService {
 
     const nowIso = new Date().toISOString();
     shift.status = 'CLOSED';
+    shift.isDraft = false;
+    delete shift.openingInventorySnapshot;
     shift.closedAt = nowIso;
     shift.updatedAt = nowIso;
     shift.closingCoinsActual = recon.closingCoinsActual;
@@ -4863,7 +5279,15 @@ class StoreService {
         }
         if (item.closingGrossWeightKg !== undefined) {
           inv.activeTankGrossKg = item.closingGrossWeightKg;
-          inv.pendingTanks = Math.max(0, Math.floor(Number(item.pendingTanks ?? 0) || 0));
+          const nextList = Array.isArray(item.pendingTankList) ? item.pendingTankList : [];
+          inv.pendingTankList = nextList;
+          inv.pendingTanks = Array.isArray(item.pendingTankList)
+            ? nextList.length
+            : Math.max(0, Math.floor(Number(item.pendingTanks ?? 0) || 0));
+          if (item.activeTankFullKg !== undefined) inv.activeTankFullKg = item.activeTankFullKg;
+          if (item.activeTankEmptyKg !== undefined) inv.activeTankEmptyKg = item.activeTankEmptyKg;
+          if (item.activeTankSellingPrice !== undefined) inv.activeTankSellingPrice = item.activeTankSellingPrice;
+          if (item.activeTankBuyingPrice !== undefined) inv.activeTankBuyingPrice = item.activeTankBuyingPrice;
         }
         inv.updatedAt = new Date().toISOString();
       }
@@ -5251,6 +5675,7 @@ class StoreService {
     initialValueRemainder?: number;
     businessId?: string;
     measurementMode?: import('../types').MeasurementMode;
+    kegPricingMode?: import('../types').KegPricingMode;
     pricePerUnit?: number;
     volumeTotal?: number;
     fullWeightKg?: number;
@@ -5265,6 +5690,8 @@ class StoreService {
     const cleanBuyingPrice = params.buyingPrice !== undefined && Number(params.buyingPrice) > 0 ? Number(params.buyingPrice) : undefined;
     const isMakali = params.measurementMode === 'MAKALI' || params.measurementMode === 'MURATINA';
     const isKeg = params.measurementMode === 'KEG';
+    const kegPricingMode: import('../types').KegPricingMode =
+      params.kegPricingMode === 'PER_KG' ? 'PER_KG' : 'PER_TANK';
     const makaliPrice = isMakali
       ? Math.max(0, Math.round(Number(params.pricePerUnit || cleanSellingPrice) || 0))
       : 0;
@@ -5276,6 +5703,7 @@ class StoreService {
 
     const kegCfg = isKeg
       ? getKegConfig({
+          kegPricingMode,
           fullWeightKg: params.fullWeightKg,
           emptyWeightKg: params.emptyWeightKg,
           lowStockWeightKg: params.lowStockWeightKg,
@@ -5311,6 +5739,7 @@ class StoreService {
       volumeMl: params.volumeMl ? Number(params.volumeMl) : undefined,
       isArchived: false,
       measurementMode: params.measurementMode || 'STANDARD',
+      kegPricingMode: isKeg ? kegPricingMode : undefined,
       pricePerUnit: params.pricePerUnit !== undefined ? Number(params.pricePerUnit) : (isMakali ? makaliPrice : undefined),
       volumeTotal:
         params.volumeTotal !== undefined && Number.isFinite(Number(params.volumeTotal)) && Number(params.volumeTotal) >= 0
@@ -5352,17 +5781,24 @@ class StoreService {
     const activeShift = this.getActiveShift();
     if (activeShift) {
       const allSSIs = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
+      const nowIso = new Date().toISOString();
       const newSSI: ShiftStockItem = {
         id: `ssi-${activeShift.id}-${newProduct.id}`,
         shiftId: activeShift.id,
+        businessId: currentBizId,
         productId: newProduct.id,
         productName: newProduct.name,
         unit: newProduct.unit,
         sellingPrice: newProduct.sellingPrice,
         buyingPrice: newProduct.buyingPrice,
-        openingSystemCount: isKeg ? initialQty : 0,
-        openingPhysicalCount: isKeg ? initialQty : 0,
-        ...(isMakali ? { openingUnits: 0, openingValueRemainder: 0 } : {}),
+        openingSystemCount: initialQty,
+        openingPhysicalCount: initialQty,
+        ...(isMakali
+          ? {
+              openingUnits: initialMakali!.units,
+              openingValueRemainder: initialMakali!.remainderKes,
+            }
+          : {}),
         ...(isKeg
           ? {
               openingTankGrossKg: initialKegGross,
@@ -5374,14 +5810,17 @@ class StoreService {
             }
           : {}),
         openingVerified: true,
-        additions: isKeg ? 0 : initialQty,
+        additions: 0,
         recordedSales: 0,
         transfersIn: 0,
         transfersOut: 0,
         damages: 0,
+        updatedAt: nowIso,
       };
       allSSIs.push(newSSI);
+      this.recordLocalModification(newSSI.id);
       this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs);
+      this.saveToFirestore(FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS, newSSI.id, newSSI);
     }
 
     const stockLabel = isMakali
@@ -5653,10 +6092,17 @@ class StoreService {
     }
 
     Object.assign(product, updates);
+    const nowIso = new Date().toISOString();
     this.set(STORAGE_KEYS.PRODUCTS, allProducts);
+    this.saveToFirestore(FIRESTORE_COLLECTIONS.PRODUCTS, productId, product);
 
     // Also update any active shift stock items so attendant UI immediately displays updated name and price
     const allSSIs = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
+    const activeShiftIds = new Set(
+      this.getShifts()
+        .filter((sh) => ['PENDING_OPENING', 'OPENING_VERIFICATION', 'ACTIVE', 'CLOSING_COUNT'].includes(sh.status))
+        .map((sh) => sh.id)
+    );
     let ssiChanged = false;
     allSSIs.forEach((ssi) => {
       if (ssi.productId === productId) {
@@ -5664,17 +6110,56 @@ class StoreService {
         ssi.unit = product.unit;
         ssi.sellingPrice = product.sellingPrice;
         ssi.buyingPrice = product.buyingPrice;
+        if (isKegProduct(product) && product.kegPricingMode === 'PER_KG' && activeShiftIds.has(ssi.shiftId)) {
+          ssi.activeTankSellingPrice = product.sellingPrice;
+          if (product.buyingPrice !== undefined && product.buyingPrice > 0) {
+            ssi.activeTankBuyingPrice = product.buyingPrice;
+          } else {
+            delete ssi.activeTankBuyingPrice;
+          }
+          const finishedKg = Math.max(0, Number(ssi.tanksFinishedSoldKg || 0));
+          if (finishedKg > 0) {
+            ssi.tanksFinishedRevenue = Math.round(finishedKg * product.sellingPrice * 100) / 100;
+            ssi.tanksFinishedCogs =
+              product.buyingPrice && product.buyingPrice > 0
+                ? Math.round(finishedKg * product.buyingPrice * 100) / 100
+                : 0;
+          }
+          const kegSales = calculateKegShiftSales(ssi, product);
+          ssi.expectedSalesValue = kegSales.revenue;
+          ssi.updatedAt = nowIso;
+          this.recordLocalModification(ssi.id);
+          this.saveToFirestore(FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS, ssi.id, ssi);
+        }
         ssiChanged = true;
       }
     });
     if (ssiChanged) {
-      this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs);
+      this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs, false);
+    }
+
+    if (isKegProduct(product) && product.kegPricingMode === 'PER_KG') {
+      const currentInventory = this.getInventory();
+      const inv = currentInventory.find((i) => i.productId === productId);
+      if (inv) {
+        inv.activeTankSellingPrice = product.sellingPrice;
+        if (product.buyingPrice !== undefined && product.buyingPrice > 0) {
+          inv.activeTankBuyingPrice = product.buyingPrice;
+        } else {
+          delete inv.activeTankBuyingPrice;
+        }
+        inv.updatedAt = nowIso;
+        this.saveCurrentInventory(currentInventory);
+      }
     }
 
     this.addEvent({
       type: 'INFO',
       title: `Catalog Updated: ${product.name}`,
-      description: `Selling Price: KES ${product.sellingPrice}`,
+      description:
+        isKegProduct(product) && product.kegPricingMode === 'PER_KG'
+          ? `Selling Price: KES ${product.sellingPrice}/kg`
+          : `Selling Price: KES ${product.sellingPrice}`,
       actorName: 'Owner Audit Desk',
       severity: 'INFO',
     });
@@ -5843,6 +6328,26 @@ class StoreService {
         return;
       }
 
+      if (prod && isUnitPlusCashProduct(prod)) {
+        const pricePerUnit = getMakaliUnitPrice(prod, item.sellingPrice);
+        const availMakali = resolveAvailableMakali(item, prod);
+        const closeMakali = resolveClosingMakali(
+          item,
+          prod,
+          draftVal !== undefined ? Number(draftVal) : undefined
+        );
+        const { sold, soldExactRatio } = calculateMakaliSold(availMakali, closeMakali, pricePerUnit);
+        const itemRev = sold.totalKes; // Exact integer KES — zero decimal rounding drift!
+        revenue += itemRev;
+        unitsSold += soldExactRatio;
+        const unitCost = item.buyingPrice ?? prod?.buyingPrice;
+        if (unitCost !== undefined && unitCost > 0) {
+          cogs += Math.round(soldExactRatio * unitCost * 100) / 100;
+          costedRevenue += itemRev;
+        }
+        return;
+      }
+
       const available =
         Number(item.openingPhysicalCount || 0) +
         Number(item.additions || 0) +
@@ -5852,10 +6357,10 @@ class StoreService {
         Number(item.ownerAdjustments || 0);
 
       const closing =
-        draftVal !== undefined
-          ? Number(draftVal)
-          : item.closingPhysicalCount !== undefined
+        item.closingPhysicalCount !== undefined
           ? Number(item.closingPhysicalCount)
+          : draftVal !== undefined
+          ? Number(draftVal)
           : available;
 
       const sold = Math.round(Math.max(0, available - closing) * 100) / 100;
@@ -5926,15 +6431,37 @@ class StoreService {
     >();
 
     allSSIs.forEach((item) => {
-      const sold = Number(item.recordedSales || 0);
-      if (sold <= 0) return;
-
       const prod = productsMap.get(item.productId);
-      const rate = prod?.sellingPrice || item.sellingPrice || 0;
-      const rev = Math.round(sold * rate * 100) / 100;
-      const buyCost = item.buyingPrice ?? prod?.buyingPrice;
-      const hasCost = buyCost !== undefined && buyCost > 0;
-      const profit = hasCost ? Math.round((rev - sold * buyCost) * 100) / 100 : 0;
+      const sold = Number(item.recordedSales || 0);
+      let rev = 0;
+      let profit = 0;
+      let hasCost = false;
+
+      if (prod && isKegProduct(prod)) {
+        const kegSales = calculateKegShiftSales(item, prod);
+        rev = item.expectedSalesValue ?? kegSales.revenue;
+        if (rev <= 0 && sold <= 0) return;
+        const buyCost = item.buyingPrice ?? prod.buyingPrice;
+        hasCost = buyCost !== undefined && buyCost > 0;
+        profit = hasCost ? Math.round((rev - kegSales.cogs) * 100) / 100 : 0;
+      } else if (prod && isUnitPlusCashProduct(prod)) {
+        const pricePerUnit = getMakaliUnitPrice(prod, item.sellingPrice);
+        const availM = resolveAvailableMakali(item, prod);
+        const closeM = resolveClosingMakali(item, prod);
+        const { sold: soldM, soldExactRatio } = calculateMakaliSold(availM, closeM, pricePerUnit);
+        rev = item.expectedSalesValue ?? soldM.totalKes;
+        if (rev <= 0 && sold <= 0) return;
+        const buyCost = item.buyingPrice ?? prod.buyingPrice;
+        hasCost = buyCost !== undefined && buyCost > 0;
+        profit = buyCost !== undefined && buyCost > 0 ? Math.round((rev - soldExactRatio * buyCost) * 100) / 100 : 0;
+      } else {
+        if (sold <= 0) return;
+        const rate = prod?.sellingPrice || item.sellingPrice || 0;
+        rev = Math.round(sold * rate * 100) / 100;
+        const buyCost = item.buyingPrice ?? prod?.buyingPrice;
+        hasCost = buyCost !== undefined && buyCost > 0;
+        profit = buyCost !== undefined && buyCost > 0 ? Math.round((rev - sold * buyCost) * 100) / 100 : 0;
+      }
 
       const existing = agg.get(item.productId);
       if (existing) {
@@ -6004,28 +6531,40 @@ class StoreService {
 
   public getKegAlerts(): Array<{
     product: Product;
+    pricingMode: import('../types').KegPricingMode;
     activeTankGrossKg: number;
     netKg: number;
     pendingTanks: number;
+    pendingTankList: PendingKegTank[];
     fullWeightKg: number;
     emptyWeightKg: number;
     lowStockWeightKg: number;
+    sellingPricePerTank: number;
+    buyingPricePerTank: number;
+    sellingPricePerKg: number;
+    buyingPricePerKg: number;
     status: KegStatus;
   }> {
     const products = this.getProducts().filter((p) => !p.isArchived && isKegProduct(p));
     const canonicalMap = this.getCanonicalStockMap();
     return products.map((product) => {
       const entry = canonicalMap.get(product.id);
-      const cfg = getKegConfig(product);
+      const cfg = getKegConfig(product, entry);
       const state = resolveInventoryKeg(entry, product);
       return {
         product,
+        pricingMode: cfg.pricingMode,
         activeTankGrossKg: state.activeTankGrossKg,
         netKg: state.netKg,
         pendingTanks: state.pendingTanks,
+        pendingTankList: state.pendingTankList,
         fullWeightKg: cfg.fullWeightKg,
         emptyWeightKg: cfg.emptyWeightKg,
         lowStockWeightKg: cfg.lowStockWeightKg,
+        sellingPricePerTank: cfg.sellingPricePerTank,
+        buyingPricePerTank: cfg.buyingPricePerTank,
+        sellingPricePerKg: cfg.sellingPricePerKg,
+        buyingPricePerKg: cfg.buyingPricePerKg,
         status: state.status,
       };
     });
@@ -6034,6 +6573,14 @@ class StoreService {
   public addKegPendingTank(params: {
     productId: string;
     count?: number;
+    tank?: {
+      fullWeightKg: number;
+      emptyWeightKg?: number;
+      netWeightKg?: number;
+      sellingPrice?: number;
+      buyingPrice?: number;
+      note?: string;
+    };
     actorName?: string;
     shiftId?: string;
     note?: string;
@@ -6046,15 +6593,35 @@ class StoreService {
     const activeShift = params.shiftId ? this.getShiftById(params.shiftId) : this.getActiveShift();
     const actor = params.actorName || 'Staff';
 
+    const newTanks: PendingKegTank[] = Array.from({ length: count }, (_, idx) =>
+      normalizePendingTank(
+        {
+          id: `keg-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          netWeightKg: params.tank?.netWeightKg,
+          emptyWeightKg: params.tank?.emptyWeightKg,
+          fullWeightKg: params.tank?.fullWeightKg,
+          sellingPrice: params.tank?.sellingPrice,
+          buyingPrice: params.tank?.buyingPrice,
+          addedAt: nowIso,
+          addedBy: actor,
+          note: params.tank?.note || params.note,
+        },
+        product,
+        actor
+      )
+    );
+
     const currentInventory = this.getInventory();
     let inv = currentInventory.find((i) => i.productId === product.id);
     const prevState = resolveInventoryKeg(inv, product);
-    const nextPending = prevState.pendingTanks + count;
-    const compatQty = kegToCompatCount(prevState.activeTankGrossKg, nextPending, product);
+    const nextList = [...prevState.pendingTankList, ...newTanks];
+    const nextPending = nextList.length;
+    const compatQty = kegToCompatCount(prevState.activeTankGrossKg, nextList, product, inv);
 
     if (inv) {
       inv.activeTankGrossKg = prevState.activeTankGrossKg;
       inv.pendingTanks = nextPending;
+      inv.pendingTankList = nextList;
       inv.quantityOnHand = compatQty;
       inv.updatedAt = nowIso;
     } else {
@@ -6064,11 +6631,22 @@ class StoreService {
         quantityOnHand: compatQty,
         activeTankGrossKg: prevState.activeTankGrossKg,
         pendingTanks: nextPending,
+        pendingTankList: nextList,
         updatedAt: nowIso,
       };
       currentInventory.push(inv);
     }
     this.saveCurrentInventory(currentInventory);
+
+    const firstTank = newTanks[0];
+    const isPerKg = product.kegPricingMode === 'PER_KG';
+    const rateLabel = isPerKg
+      ? `KES ${firstTank.sellingPrice.toLocaleString()}/kg`
+      : `KES ${firstTank.sellingPrice.toLocaleString()}`;
+    const tankSummary =
+      count === 1
+        ? `${firstTank.fullWeightKg}kg (empty ${firstTank.emptyWeightKg}kg) · ${rateLabel}`
+        : `${count}× ${firstTank.fullWeightKg}kg · ${rateLabel}`;
 
     if (activeShift) {
       const allSSIs = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
@@ -6077,16 +6655,22 @@ class StoreService {
         ssi = this.buildShiftStockItem(activeShift.id, product, compatQty);
         ssi.openingTankGrossKg = prevState.activeTankGrossKg;
         ssi.openingPendingTanks = prevState.pendingTanks;
+        ssi.openingPendingTankList = prevState.pendingTankList;
         ssi.closingGrossWeightKg = prevState.activeTankGrossKg;
         ssi.pendingTanks = nextPending;
+        ssi.pendingTankList = nextList;
         ssi.tanksSwitchedCount = 0;
         ssi.tanksFinishedSoldKg = 0;
+        ssi.tanksFinishedRevenue = 0;
+        ssi.tanksFinishedCogs = 0;
         allSSIs.push(ssi);
       } else {
         const curKeg = resolveCurrentKeg(ssi, product);
+        const ssiNextList = [...curKeg.pendingTankList, ...newTanks];
         ssi.closingGrossWeightKg = curKeg.activeTankGrossKg;
-        ssi.pendingTanks = curKeg.pendingTanks + count;
-        ssi.closingPhysicalCount = kegToCompatCount(curKeg.activeTankGrossKg, ssi.pendingTanks, product);
+        ssi.pendingTankList = ssiNextList;
+        ssi.pendingTanks = ssiNextList.length;
+        ssi.closingPhysicalCount = kegToCompatCount(curKeg.activeTankGrossKg, ssiNextList, product, ssi);
       }
       ssi.additions = Number(ssi.additions || 0) + count;
       (ssi as any).updatedAt = nowIso;
@@ -6095,7 +6679,6 @@ class StoreService {
       this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs, false);
       this.saveToFirestore(FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS, ssi.id, ssi);
 
-      // Log StockAdditionRecord so owner audit trail reflects tank added
       const additions = this.get<StockAdditionRecord[]>(STORAGE_KEYS.STOCK_ADDITIONS, []);
       const addRec: StockAdditionRecord = {
         id: `add-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -6110,7 +6693,7 @@ class StoreService {
         status: 'SAVED_LOCKED',
         isImmutable: false,
         adjustmentType: 'ADD',
-        reason: params.note || `Pending tank +${count}`,
+        reason: params.tank?.note || params.note || `Added keg: ${tankSummary}`,
         updatedAt: nowIso,
         isReadByOwner: false,
       };
@@ -6122,15 +6705,63 @@ class StoreService {
 
     this.addEvent({
       type: 'ADDITION_RECORDED',
-      title: `Keg Tank Added: ${product.name}`,
-      description: `+${count} pending tank(s) · Pending: ${nextPending}`,
+      title: `Keg Added: ${product.name}`,
+      description: `${tankSummary} · Queued: ${nextPending}`,
       actorName: actor,
       severity: 'INFO',
     });
 
     this.notify();
     this.triggerCloudSync();
-    return { activeTankGrossKg: prevState.activeTankGrossKg, pendingTanks: nextPending };
+    return {
+      activeTankGrossKg: prevState.activeTankGrossKg,
+      pendingTanks: nextPending,
+      pendingTankList: nextList,
+      addedTank: firstTank,
+    };
+  }
+
+  public removeKegPendingTank(params: {
+    productId: string;
+    tankId: string;
+    shiftId?: string;
+    actorName?: string;
+  }) {
+    const product = this.getProducts().find((p) => p.id === params.productId);
+    if (!product || !isKegProduct(product)) throw new Error('Keg not found.');
+    const nowIso = new Date().toISOString();
+    const activeShift = params.shiftId ? this.getShiftById(params.shiftId) : this.getActiveShift();
+
+    const currentInventory = this.getInventory();
+    const inv = currentInventory.find((i) => i.productId === product.id);
+    if (inv) {
+      const curState = resolveInventoryKeg(inv, product);
+      const nextList = curState.pendingTankList.filter((t) => t.id !== params.tankId);
+      inv.pendingTankList = nextList;
+      inv.pendingTanks = nextList.length;
+      inv.quantityOnHand = kegToCompatCount(curState.activeTankGrossKg, nextList, product, inv);
+      inv.updatedAt = nowIso;
+      this.saveCurrentInventory(currentInventory);
+    }
+
+    if (activeShift) {
+      const allSSIs = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
+      const ssi = allSSIs.find((s) => s.shiftId === activeShift.id && s.productId === product.id);
+      if (ssi) {
+        const curKeg = resolveCurrentKeg(ssi, product);
+        const nextList = curKeg.pendingTankList.filter((t) => t.id !== params.tankId);
+        ssi.pendingTankList = nextList;
+        ssi.pendingTanks = nextList.length;
+        ssi.closingPhysicalCount = kegToCompatCount(curKeg.activeTankGrossKg, nextList, product, ssi);
+        (ssi as any).updatedAt = nowIso;
+        this.recordLocalModification(ssi.id);
+        this.set(STORAGE_KEYS.SHIFT_STOCK_ITEMS, allSSIs, false);
+        this.saveToFirestore(FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS, ssi.id, ssi);
+      }
+    }
+
+    this.notify();
+    this.triggerCloudSync();
   }
 
   public updateKegWeight(params: {
@@ -6141,10 +6772,16 @@ class StoreService {
   }) {
     const product = this.getProducts().find((p) => p.id === params.productId);
     if (!product || !isKegProduct(product)) throw new Error('Keg not found.');
-    const cleanGross = clampKegGrossKg(params.grossWeightKg, product);
     const activeShift = params.shiftId ? this.getShiftById(params.shiftId) : this.getActiveShift();
     const nowIso = new Date().toISOString();
     const bizId = this.getCurrentBusinessId();
+
+    const ssiOverride = activeShift
+      ? this.getShiftStockItems(activeShift.id).find((s) => s.productId === product.id)
+      : undefined;
+    const invOverride = this.getInventory().find((i) => i.productId === product.id);
+    const activeOverride = ssiOverride || invOverride;
+    const cleanGross = clampKegGrossKg(params.grossWeightKg, product, activeOverride);
 
     if (activeShift) {
       this.updateShiftStockItemRow({
@@ -6156,10 +6793,11 @@ class StoreService {
       const currentInventory = this.getInventory();
       let inv = currentInventory.find((i) => i.productId === product.id);
       const prevState = resolveInventoryKeg(inv, product);
-      const compatQty = kegToCompatCount(cleanGross, prevState.pendingTanks, product);
+      const compatQty = kegToCompatCount(cleanGross, prevState.pendingTankList, product, inv);
       if (inv) {
         inv.activeTankGrossKg = cleanGross;
         inv.pendingTanks = prevState.pendingTanks;
+        inv.pendingTankList = prevState.pendingTankList;
         inv.quantityOnHand = compatQty;
         inv.updatedAt = nowIso;
       } else {
@@ -6169,6 +6807,7 @@ class StoreService {
           quantityOnHand: compatQty,
           activeTankGrossKg: cleanGross,
           pendingTanks: 0,
+          pendingTankList: [],
           updatedAt: nowIso,
         });
       }
@@ -6177,7 +6816,7 @@ class StoreService {
 
     this.notify();
     this.triggerCloudSync();
-    return { activeTankGrossKg: cleanGross, status: getKegStatus(cleanGross, product) };
+    return { activeTankGrossKg: cleanGross, status: getKegStatus(cleanGross, product, activeOverride) };
   }
 
   public switchKegTank(params: {
@@ -6187,7 +6826,6 @@ class StoreService {
   }) {
     const product = this.getProducts().find((p) => p.id === params.productId);
     if (!product || !isKegProduct(product)) throw new Error('Keg not found.');
-    const cfg = getKegConfig(product);
     const activeShift = params.shiftId ? this.getShiftById(params.shiftId) : this.getActiveShift();
     const nowIso = new Date().toISOString();
     const bizId = this.getCurrentBusinessId();
@@ -6196,28 +6834,72 @@ class StoreService {
     const currentInventory = this.getInventory();
     const inv = currentInventory.find((i) => i.productId === product.id);
 
+    let switchedFullKg = getKegConfig(product, inv).fullWeightKg;
+
     if (activeShift) {
       const allSSIs = this.get<ShiftStockItem[]>(STORAGE_KEYS.SHIFT_STOCK_ITEMS, []);
       const ssi = allSSIs.find((s) => s.shiftId === activeShift.id && s.productId === product.id);
       if (!ssi) throw new Error('Keg not in active shift.');
+      const curCfg = getKegConfig(product, ssi);
       const curState = resolveCurrentKeg(ssi, product);
-      if (curState.activeTankGrossKg > cfg.emptyWeightKg + 0.001) {
-        throw new Error(`Finish current tank first (${cfg.emptyWeightKg}kg).`);
+      if (curState.activeTankGrossKg > curCfg.emptyWeightKg + 0.001) {
+        throw new Error(`Finish current tank first (${curCfg.emptyWeightKg}kg).`);
       }
-      if (curState.pendingTanks < 1) {
-        throw new Error('Add a pending tank first.');
+      if (curState.pendingTankList.length < 1) {
+        throw new Error('Add a keg tank first.');
       }
 
+      // Lock finished tank's exact sold kg, revenue, and COGS at its OWN specs (or constant per-kg rate) before switching
       const openState = resolveOpeningKeg(ssi, product);
       const prevSwitched = Math.max(0, Math.floor(Number(ssi.tanksSwitchedCount || 0)));
-      const finishedTankNet = prevSwitched === 0 ? openState.netKg : cfg.netPerTank;
+      const finishedTankNet = prevSwitched === 0 ? openState.netKg : curCfg.netPerTank;
+      const isPerKg = curCfg.pricingMode === 'PER_KG';
+
+      let finishedRev: number;
+      let finishedCogs: number;
+      if (isPerKg) {
+        finishedRev = Math.round(finishedTankNet * curCfg.sellingPricePerKg * 100) / 100;
+        finishedCogs =
+          curCfg.buyingPricePerKg > 0 ? Math.round(finishedTankNet * curCfg.buyingPricePerKg * 100) / 100 : 0;
+      } else {
+        const curSellPrice =
+          ssi.activeTankSellingPrice !== undefined && Number(ssi.activeTankSellingPrice) >= 0
+            ? Number(ssi.activeTankSellingPrice)
+            : Number(ssi.sellingPrice ?? curCfg.sellingPricePerTank) || curCfg.sellingPricePerTank;
+        const curBuyPrice =
+          ssi.activeTankBuyingPrice !== undefined && Number(ssi.activeTankBuyingPrice) >= 0
+            ? Number(ssi.activeTankBuyingPrice)
+            : Number(ssi.buyingPrice ?? curCfg.buyingPricePerTank) || curCfg.buyingPricePerTank;
+        finishedRev = Math.round((finishedTankNet / curCfg.netPerTank) * curSellPrice * 100) / 100;
+        finishedCogs =
+          curBuyPrice > 0 ? Math.round((finishedTankNet / curCfg.netPerTank) * curBuyPrice * 100) / 100 : 0;
+      }
+
+      // Pop next queued tank with its own weight & prices (keeping per-kg rate locked when PER_KG)
+      const [nextTank, ...remainingQueue] = curState.pendingTankList;
+      switchedFullKg = nextTank.fullWeightKg;
+      const nextSell = isPerKg ? curCfg.sellingPricePerKg : nextTank.sellingPrice;
+      const nextBuy = isPerKg
+        ? curCfg.buyingPricePerKg > 0
+          ? curCfg.buyingPricePerKg
+          : undefined
+        : nextTank.buyingPrice;
 
       ssi.tanksFinishedSoldKg = Math.round((Number(ssi.tanksFinishedSoldKg || 0) + finishedTankNet) * 100) / 100;
+      ssi.tanksFinishedRevenue = Math.round((Number(ssi.tanksFinishedRevenue || 0) + finishedRev) * 100) / 100;
+      ssi.tanksFinishedCogs = Math.round((Number(ssi.tanksFinishedCogs || 0) + finishedCogs) * 100) / 100;
       ssi.tanksSwitchedCount = prevSwitched + 1;
-      ssi.pendingTanks = curState.pendingTanks - 1;
-      ssi.closingGrossWeightKg = cfg.fullWeightKg;
-      const kegSales = calculateKegShiftSales(ssi, product, cfg.fullWeightKg);
-      ssi.closingPhysicalCount = kegToCompatCount(cfg.fullWeightKg, ssi.pendingTanks, product);
+      ssi.pendingTankList = remainingQueue;
+      ssi.pendingTanks = remainingQueue.length;
+      ssi.activeTankFullKg = nextTank.fullWeightKg;
+      ssi.activeTankEmptyKg = nextTank.emptyWeightKg;
+      ssi.activeTankSellingPrice = nextSell;
+      if (nextBuy !== undefined) ssi.activeTankBuyingPrice = nextBuy;
+      else delete ssi.activeTankBuyingPrice;
+      ssi.closingGrossWeightKg = nextTank.fullWeightKg;
+
+      const kegSales = calculateKegShiftSales(ssi, product, nextTank.fullWeightKg);
+      ssi.closingPhysicalCount = kegToCompatCount(nextTank.fullWeightKg, remainingQueue, product, ssi);
       ssi.recordedSales = kegSales.soldTankFraction;
       ssi.expectedSalesValue = kegSales.revenue;
       (ssi as any).updatedAt = nowIso;
@@ -6228,8 +6910,14 @@ class StoreService {
       this.saveToFirestore(FIRESTORE_COLLECTIONS.SHIFT_STOCK_ITEMS, ssi.id, ssi);
 
       if (inv) {
-        inv.activeTankGrossKg = cfg.fullWeightKg;
-        inv.pendingTanks = ssi.pendingTanks;
+        inv.activeTankGrossKg = nextTank.fullWeightKg;
+        inv.activeTankFullKg = nextTank.fullWeightKg;
+        inv.activeTankEmptyKg = nextTank.emptyWeightKg;
+        inv.activeTankSellingPrice = nextSell;
+        if (nextBuy !== undefined) inv.activeTankBuyingPrice = nextBuy;
+        else delete inv.activeTankBuyingPrice;
+        inv.pendingTankList = remainingQueue;
+        inv.pendingTanks = remainingQueue.length;
         inv.quantityOnHand = ssi.closingPhysicalCount;
         inv.updatedAt = nowIso;
         this.saveCurrentInventory(currentInventory);
@@ -6244,24 +6932,32 @@ class StoreService {
         productName: product.name,
         type: 'ADDITION',
         quantity: 1,
-        unitPrice: product.sellingPrice,
+        unitPrice: nextTank.sellingPrice,
         timestamp: nowIso,
-        note: `Switched keg to full ${cfg.fullWeightKg}kg tank by ${actor}`,
+        note: `Switched keg to ${nextTank.fullWeightKg}kg (empty ${nextTank.emptyWeightKg}kg) by ${actor}`,
       });
       this.set(STORAGE_KEYS.STOCK_MOVEMENTS, movements, false);
     } else {
+      const curCfg = getKegConfig(product, inv);
       const curState = resolveInventoryKeg(inv, product);
-      if (curState.activeTankGrossKg > cfg.emptyWeightKg + 0.001) {
-        throw new Error(`Finish current tank first (${cfg.emptyWeightKg}kg).`);
+      if (curState.activeTankGrossKg > curCfg.emptyWeightKg + 0.001) {
+        throw new Error(`Finish current tank first (${curCfg.emptyWeightKg}kg).`);
       }
-      if (curState.pendingTanks < 1) {
-        throw new Error('Add a pending tank first.');
+      if (curState.pendingTankList.length < 1) {
+        throw new Error('Add a keg tank first.');
       }
-      const nextPending = curState.pendingTanks - 1;
+      const [nextTank, ...remainingQueue] = curState.pendingTankList;
+      switchedFullKg = nextTank.fullWeightKg;
       if (inv) {
-        inv.activeTankGrossKg = cfg.fullWeightKg;
-        inv.pendingTanks = nextPending;
-        inv.quantityOnHand = kegToCompatCount(cfg.fullWeightKg, nextPending, product);
+        inv.activeTankGrossKg = nextTank.fullWeightKg;
+        inv.activeTankFullKg = nextTank.fullWeightKg;
+        inv.activeTankEmptyKg = nextTank.emptyWeightKg;
+        inv.activeTankSellingPrice = nextTank.sellingPrice;
+        if (nextTank.buyingPrice !== undefined) inv.activeTankBuyingPrice = nextTank.buyingPrice;
+        else delete inv.activeTankBuyingPrice;
+        inv.pendingTankList = remainingQueue;
+        inv.pendingTanks = remainingQueue.length;
+        inv.quantityOnHand = kegToCompatCount(nextTank.fullWeightKg, remainingQueue, product, inv);
         inv.updatedAt = nowIso;
         this.saveCurrentInventory(currentInventory);
       }
@@ -6270,14 +6966,14 @@ class StoreService {
     this.addEvent({
       type: 'INFO',
       title: `Keg Switched: ${product.name}`,
-      description: `New active tank: ${cfg.fullWeightKg}kg`,
+      description: `New active tank: ${switchedFullKg}kg full`,
       actorName: actor,
       severity: 'SUCCESS',
     });
 
     this.notify();
     this.triggerCloudSync();
-    return { activeTankGrossKg: cfg.fullWeightKg };
+    return { activeTankGrossKg: switchedFullKg };
   }
 
   public getHandoverTrail(limit = 12) {

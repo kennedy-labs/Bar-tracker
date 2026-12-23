@@ -109,12 +109,12 @@ const CountButton: React.FC<CountButtonProps> = ({
         onLongPress();
       }}
       onDoubleClick={onLongPress}
-      className={`${isUnitPlusCashProduct(product) ? 'min-w-[86px] px-2.5' : 'min-w-[58px] sm:w-16'} min-h-[42px] py-1.5 rounded-xl bg-[#0B0F17] border hover:border-emerald-500/50 active:scale-95 transition-all text-xs font-mono font-bold select-none cursor-pointer flex items-center justify-center gap-1.5 ${
+      className={`${isUnitPlusCashProduct(product) ? 'min-w-[86px] px-2.5' : 'min-w-[58px] sm:w-16'} min-h-[42px] py-1.5 rounded-xl bg-ink-soft border hover:border-emerald-500/50 active:scale-95 transition-all text-xs font-mono font-bold select-none cursor-pointer flex items-center justify-center gap-1.5 ${
         isOut
           ? 'text-rose-400 border-rose-900/60 bg-rose-950/20'
           : isLow
           ? 'text-amber-400 border-amber-900/60 bg-amber-950/20'
-          : 'text-emerald-400 border-slate-800'
+          : 'text-emerald-400 border-line'
       }`}
       title="Edit stock"
     >
@@ -251,6 +251,7 @@ export const CatalogManager: React.FC = () => {
   const [initialMakaliRemKes, setInitialMakaliRemKes] = useState('');
   const [volumeMl, setVolumeMl] = useState('');
   const [measurementMode, setMeasurementMode] = useState<import('../../types').MeasurementMode>('STANDARD');
+  const [kegPricingMode, setKegPricingMode] = useState<import('../../types').KegPricingMode>('PER_KG');
   const [pricePerUnit, setPricePerUnit] = useState('');
   const [volumeTotal, setVolumeTotal] = useState('');
   const [fullWeightKg, setFullWeightKg] = useState('60');
@@ -269,6 +270,7 @@ export const CatalogManager: React.FC = () => {
   const [editReorderLevel, setEditReorderLevel] = useState('5');
   const [editVolumeMl, setEditVolumeMl] = useState('');
   const [editMeasurementMode, setEditMeasurementMode] = useState<import('../../types').MeasurementMode>('STANDARD');
+  const [editKegPricingMode, setEditKegPricingMode] = useState<import('../../types').KegPricingMode>('PER_TANK');
   const [editPricePerUnit, setEditPricePerUnit] = useState('');
   const [editVolumeTotal, setEditVolumeTotal] = useState('');
   const [editFullWeightKg, setEditFullWeightKg] = useState('60');
@@ -368,6 +370,7 @@ export const CatalogManager: React.FC = () => {
    setInitialMakaliRemKes('');
    setVolumeMl('');
    setMeasurementMode(initialMode);
+   setKegPricingMode('PER_KG');
    setPricePerUnit('');
    setVolumeTotal('');
    setFullWeightKg('60');
@@ -391,6 +394,7 @@ export const CatalogManager: React.FC = () => {
    setEditReorderLevel(String(p.reorderLevel || 5));
    setEditVolumeMl(p.volumeMl ? String(p.volumeMl) : '');
    setEditMeasurementMode(p.measurementMode || 'STANDARD');
+   setEditKegPricingMode(p.kegPricingMode === 'PER_KG' ? 'PER_KG' : 'PER_TANK');
    setEditPricePerUnit(p.pricePerUnit !== undefined ? String(p.pricePerUnit) : '');
    setEditVolumeTotal(
      p.volumeTotal !== undefined && p.volumeTotal !== null ? String(p.volumeTotal) : ''
@@ -429,7 +433,7 @@ export const CatalogManager: React.FC = () => {
    }
 
    const isMeasuredCash = measurementMode === 'MAKALI' || measurementMode === 'MURATINA';
-   const unitCashPrice = pricePerUnit.trim() !== '' ? parseFloat(pricePerUnit) : sell;
+   const unitCashPrice = sell;
    const mUnits = Math.max(0, Math.floor(parseFloat(initialMakaliUnits) || 0));
    const mRem = Math.max(0, Math.round(parseFloat(initialMakaliRemKes) || 0));
    const parsedVolumeTotal =
@@ -449,7 +453,8 @@ export const CatalogManager: React.FC = () => {
      initialUnits: isMeasuredCash ? mUnits : undefined,
      initialValueRemainder: isMeasuredCash ? mRem : undefined,
      measurementMode,
-     pricePerUnit: isMeasuredCash ? unitCashPrice : (pricePerUnit.trim() !== '' ? parseFloat(pricePerUnit) : undefined),
+     kegPricingMode: measurementMode === 'KEG' ? kegPricingMode : undefined,
+     pricePerUnit: isMeasuredCash ? unitCashPrice : undefined,
      volumeTotal: parsedVolumeTotal,
      fullWeightKg: measurementMode === 'KEG' && fullWeightKg.trim() !== '' ? parseFloat(fullWeightKg) : undefined,
      emptyWeightKg: measurementMode === 'KEG' && emptyWeightKg.trim() !== '' ? parseFloat(emptyWeightKg) : undefined,
@@ -500,9 +505,10 @@ export const CatalogManager: React.FC = () => {
      reorderLevel: reorder,
      volumeMl: vol,
      measurementMode: editMeasurementMode,
+     kegPricingMode: editMeasurementMode === 'KEG' ? editKegPricingMode : editingProduct.kegPricingMode,
      pricePerUnit:
        editMeasurementMode === 'MAKALI' || editMeasurementMode === 'MURATINA'
-         ? (editPricePerUnit.trim() !== '' ? parseFloat(editPricePerUnit) : sell)
+         ? sell
          : editingProduct.pricePerUnit,
      volumeTotal:
        editMeasurementMode === 'MURATINA'
@@ -560,8 +566,8 @@ export const CatalogManager: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* 1. Header & Catalog Controls */}
-      <div className="p-4 rounded-3xl bg-[#121824] border border-[#1E293B] shadow-xl space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+      <div className="p-4 rounded-3xl bg-surface border border-line shadow-xl space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-line">
           <div>
             <h2 className="text-lg font-black text-white tracking-tight">
               Drinks & Stock
@@ -572,7 +578,7 @@ export const CatalogManager: React.FC = () => {
             <button
               type="button"
               onClick={() => handleOpenAdd('MAKALI')}
-              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-[#0E1420] hover:bg-slate-800 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-ink-soft hover:bg-surface-2 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Add Measured</span>
@@ -580,7 +586,7 @@ export const CatalogManager: React.FC = () => {
             <button
               type="button"
               onClick={() => handleOpenAdd('STANDARD')}
-              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg transition-all cursor-pointer shrink-0"
+              className="min-h-[42px] py-2 px-3.5 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-black text-xs flex items-center gap-1.5 shadow-lg transition-all cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Add Drink</span>
@@ -594,19 +600,19 @@ export const CatalogManager: React.FC = () => {
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             {/* Search */}
             <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
               <input
                 type="text"
                 aria-label="Search drinks"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full min-h-[42px] bg-[#0E1420] border border-slate-800 rounded-2xl pl-9 pr-9 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] bg-ink-soft border border-line rounded-2xl pl-9 pr-9 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-brand"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-muted hover:text-white rounded-lg cursor-pointer"
                   aria-label="Clear search"
                 >
                   <X className="w-4 h-4" />
@@ -626,7 +632,7 @@ export const CatalogManager: React.FC = () => {
                 className={`min-h-[38px] py-1.5 px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                   selectedCategory === c.key
                     ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold'
-                    : 'bg-[#0E1420] text-slate-400 hover:text-slate-200 border border-slate-800/80'
+                    : 'bg-ink-soft text-muted hover:text-content border border-line-soft'
                 }`}
               >
                 {c.label}
@@ -638,7 +644,7 @@ export const CatalogManager: React.FC = () => {
 
       {/* 3. UNIFIED DRINKS & STOCK AUDIT ITEM LIST */}
       {filteredProducts.length === 0 ? (
-        <div className="p-8 text-center rounded-3xl bg-[#121824] border border-[#1E293B]">
+        <div className="p-8 text-center rounded-3xl bg-surface border border-line">
           <h3 className="text-sm font-bold text-white">No drinks</h3>
         </div>
       ) : (
@@ -659,8 +665,8 @@ export const CatalogManager: React.FC = () => {
                   key={p.id}
                   className={`rounded-2xl border transition-all ${
                     p.isArchived
-                      ? 'bg-[#121824]/60 border-slate-800/60 opacity-75'
-                      : 'bg-[#121824] border-[#1E293B] hover:border-slate-700'
+                      ? 'bg-surface/60 border-line-soft opacity-75'
+                      : 'bg-surface border-line hover:border-line-strong'
                   }`}
                 >
                   {/* Main Item Row: (a) Name, (b) Count [read-only, hold to edit], (c) Selling Price, (d) 3-dot menu */}
@@ -721,12 +727,12 @@ export const CatalogManager: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleOpenEdit(p)}
-                              className={`min-w-[86px] px-2.5 min-h-[42px] py-1.5 rounded-xl bg-[#0B0F17] border text-xs font-mono font-black tabular-nums cursor-pointer whitespace-nowrap ${
+                              className={`min-w-[86px] px-2.5 min-h-[42px] py-1.5 rounded-xl bg-ink-soft border text-xs font-mono font-black tabular-nums cursor-pointer whitespace-nowrap ${
                                 ks.status === 'EMPTY'
                                   ? 'text-rose-400 border-rose-900/60 bg-rose-950/20'
                                   : ks.status === 'LOW'
                                   ? 'text-amber-400 border-amber-900/60 bg-amber-950/20'
-                                  : 'text-emerald-400 border-slate-800'
+                                  : 'text-emerald-400 border-line'
                               }`}
                             >
                               {formatKegBadge(ks)}
@@ -756,8 +762,8 @@ export const CatalogManager: React.FC = () => {
                         onClick={() => setActiveMenuId(isMenuOpen ? null : p.id)}
                         className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                           isMenuOpen
-                            ? 'bg-slate-800 text-white'
-                            : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                            ? 'bg-surface-2 text-white'
+                            : 'text-muted hover:text-white hover:bg-surface-2'
                         }`}
                         title="Item Actions"
                         aria-label="Item Actions"
@@ -772,7 +778,7 @@ export const CatalogManager: React.FC = () => {
                             className="fixed inset-0 z-40"
                             onClick={() => setActiveMenuId(null)}
                           />
-                          <div className="absolute right-0 top-full mt-1.5 z-50 w-44 rounded-2xl bg-[#0E1420] border border-slate-800 shadow-2xl py-1 text-xs animate-in fade-in zoom-in-95 duration-100 font-sans">
+                          <div className="absolute right-0 top-full mt-1.5 z-50 w-44 rounded-2xl bg-ink-soft border border-line shadow-2xl py-1 text-xs animate-in fade-in zoom-in-95 duration-100 font-sans">
                             {/* View Details / View Product */}
                             <button
                               type="button"
@@ -780,7 +786,7 @@ export const CatalogManager: React.FC = () => {
                                 setViewingProduct(p);
                                 setActiveMenuId(null);
                               }}
-                              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-slate-200 hover:text-white hover:bg-slate-800/80 transition-colors text-left cursor-pointer"
+                              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-content hover:text-white hover:bg-surface-2 transition-colors text-left cursor-pointer"
                             >
                               <Info className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                               <span>View Product</span>
@@ -794,7 +800,7 @@ export const CatalogManager: React.FC = () => {
                                   handleOpenEdit(p);
                                   setActiveMenuId(null);
                                 }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:text-white hover:bg-slate-800/80 transition-colors text-left cursor-pointer"
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-content hover:text-white hover:bg-surface-2 transition-colors text-left cursor-pointer"
                               >
                                 <Edit2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                                 <span>Edit Product</span>
@@ -809,7 +815,7 @@ export const CatalogManager: React.FC = () => {
                                   setDeletingProduct(p);
                                   setActiveMenuId(null);
                                 }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 transition-colors text-left cursor-pointer border-t border-slate-800/80"
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 transition-colors text-left cursor-pointer border-t border-line-soft"
                               >
                                 <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                                 <span>Delete Product</span>
@@ -821,7 +827,7 @@ export const CatalogManager: React.FC = () => {
                                   handleRestore(p.id);
                                   setActiveMenuId(null);
                                 }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-emerald-400 hover:text-white hover:bg-emerald-950/40 transition-colors text-left cursor-pointer border-t border-slate-800/80 font-bold"
+                                className="w-full flex items-center gap-2.5 px-3 py-2 text-emerald-400 hover:text-white hover:bg-emerald-950/40 transition-colors text-left cursor-pointer border-t border-line-soft font-bold"
                               >
                                 <RotateCcw className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                                 <span>Restore Product</span>
@@ -835,32 +841,32 @@ export const CatalogManager: React.FC = () => {
 
                   {/* Collapsible Details Drawer: displays non-redundant specs (category, container unit, volume, reorder alert) */}
                   {isExpanded && (
-                    <div className="px-4 py-3 bg-[#0B0F17] border-t border-slate-800/80 text-xs animate-in fade-in slide-in-from-top-1 duration-150">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-slate-300 font-sans">
+                    <div className="px-4 py-3 bg-ink-soft border-t border-line-soft text-xs animate-in fade-in slide-in-from-top-1 duration-150">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-content font-sans">
                         <div>
-                          <span className="text-[10px] text-slate-500 uppercase block font-mono">Category</span>
-                          <span className="text-slate-200 font-medium capitalize">
+                          <span className="text-[10px] text-faint uppercase block font-mono">Category</span>
+                          <span className="text-content font-medium capitalize">
                             {p.category.replace('_', ' ').toLowerCase()}
                           </span>
                         </div>
 
                         <div>
-                          <span className="text-[10px] text-slate-500 uppercase block font-mono">Container Unit</span>
-                          <span className="text-slate-200 font-medium capitalize">
+                          <span className="text-[10px] text-faint uppercase block font-mono">Container Unit</span>
+                          <span className="text-content font-medium capitalize">
                             {p.unit.toLowerCase()}
                           </span>
                         </div>
 
                         {p.volumeMl && (
                           <div>
-                            <span className="text-[10px] text-slate-500 uppercase block font-mono">Bottle Volume</span>
-                            <span className="text-slate-200 font-medium">{p.volumeMl} ml</span>
+                            <span className="text-[10px] text-faint uppercase block font-mono">Bottle Volume</span>
+                            <span className="text-content font-medium">{p.volumeMl} ml</span>
                           </div>
                         )}
 
                         <div>
-                          <span className="text-[10px] text-slate-500 uppercase block font-mono">Reorder Alert</span>
-                          <span className="text-slate-200 font-medium">≤ {reorderThreshold} units</span>
+                          <span className="text-[10px] text-faint uppercase block font-mono">Reorder Alert</span>
+                          <span className="text-content font-medium">≤ {reorderThreshold} units</span>
                         </div>
                       </div>
                     </div>
@@ -876,9 +882,9 @@ export const CatalogManager: React.FC = () => {
   {/* 3. MODAL: ADD NEW DRINK (Dedicated function) */}
   {showAddModal && (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#121824] border-t sm:border border-[#1E293B] rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl pb-safe">
+      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-surface border-t sm:border border-line rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl pb-safe">
         <div className="w-10 h-1 rounded-full bg-slate-700 mx-auto mb-3 sm:hidden" />
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-3 border-b border-line">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <Plus className="w-4 h-4" />
@@ -889,7 +895,7 @@ export const CatalogManager: React.FC = () => {
           </div>
           <button
             onClick={() => setShowAddModal(false)}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-muted hover:text-white rounded-xl hover:bg-surface-2 cursor-pointer"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -906,7 +912,7 @@ export const CatalogManager: React.FC = () => {
         <form onSubmit={handleAddProductSubmit} className="mt-4 space-y-4">
           {/* Product Name */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
               Drink Name & Volume <span className="text-emerald-400">*</span>
             </label>
             <input
@@ -915,20 +921,20 @@ export const CatalogManager: React.FC = () => {
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+              className="w-full bg-ink-soft border border-line-strong rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-brand"
             />
           </div>
 
           {/* Category & Unit */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                 Category
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ProductCategory)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand"
               >
                 <option value="BEER">Beer</option>
                 <option value="CIDER">Cider</option>
@@ -940,13 +946,13 @@ export const CatalogManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                 Serving Unit
               </label>
               <select
                 value={unit}
                 onChange={(e) => setUnit(e.target.value as ProductUnit)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand"
               >
                 {units.map((u) => (
                   <option key={u.key} value={u.key}>
@@ -960,8 +966,10 @@ export const CatalogManager: React.FC = () => {
           {/* Wholesale Cost & Selling Price */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                Wholesale Cost (KES)
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
+                {measurementMode === 'KEG' && kegPricingMode === 'PER_KG'
+                  ? 'Buy Price / kg'
+                  : 'Wholesale Cost (KES)'}
               </label>
               <input
                 type="number"
@@ -969,13 +977,16 @@ export const CatalogManager: React.FC = () => {
                 min="0"
                 value={buyingPrice}
                 onChange={(e) => setBuyingPrice(e.target.value)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-200 focus:outline-none focus:border-emerald-400"
+                className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                Selling Price (KES) <span className="text-emerald-400">*</span>
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
+                {measurementMode === 'KEG' && kegPricingMode === 'PER_KG'
+                  ? 'Sell Price / kg'
+                  : 'Selling Price (KES)'}{' '}
+                <span className="text-emerald-400">*</span>
               </label>
               <input
                 type="number"
@@ -984,7 +995,7 @@ export const CatalogManager: React.FC = () => {
                 required
                 value={sellingPrice}
                 onChange={(e) => setSellingPrice(e.target.value)}
-                className="w-full bg-[#0E1420] border border-emerald-500/80 rounded-xl px-3 py-2 text-sm font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400"
+                className="w-full bg-ink-soft border border-emerald-500/80 rounded-xl px-3 py-2 text-sm font-mono font-bold text-emerald-400 focus:outline-none focus:border-brand"
               />
             </div>
           </div>
@@ -997,7 +1008,7 @@ export const CatalogManager: React.FC = () => {
 
           {/* Measurement Mode & Measured Product Properties */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+            <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1.5">
               Measurement Type
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1016,69 +1027,57 @@ export const CatalogManager: React.FC = () => {
                     className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
                       active
                         ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
-                        : 'bg-[#0E1420] border-slate-700 text-slate-300 hover:border-slate-500'
+                        : 'bg-ink-soft border-line-strong text-content hover:border-slate-500'
                     }`}
                   >
                     <div className="text-xs font-bold leading-tight">{opt.label}</div>
-                    <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{opt.sub}</div>
+                    <div className="text-[10px] text-muted leading-tight mt-0.5">{opt.sub}</div>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {measurementMode === 'MAKALI' && (
+          {measurementMode === 'MURATINA' && (
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                Price Per Packed Unit (KES)
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
+                Container Volume (L)
               </label>
               <input
                 type="number"
                 step="any"
                 min="0"
-                value={pricePerUnit}
-                onChange={(e) => setPricePerUnit(e.target.value)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                value={volumeTotal}
+                onChange={(e) => setVolumeTotal(e.target.value)}
+                className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-brand"
               />
             </div>
           )}
 
-          {measurementMode === 'MURATINA' && (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Container Volume (L)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={volumeTotal}
-                  onChange={(e) => setVolumeTotal(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Price / Container (KES)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={pricePerUnit}
-                  onChange={(e) => setPricePerUnit(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-            </div>
-          )}
-
           {measurementMode === 'KEG' && (
-            <div className="space-y-3 p-3 rounded-2xl bg-[#0E1420] border border-emerald-500/30">
+            <div className="space-y-3 p-3 rounded-2xl bg-ink-soft border border-emerald-500/30">
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { key: 'PER_KG', label: 'Per kg' },
+                  { key: 'PER_TANK', label: 'Per Tank' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setKegPricingMode(opt.key)}
+                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                      kegPricingMode === opt.key
+                        ? 'bg-brand-tint border-brand text-brand-strong'
+                        : 'bg-surface border-line text-muted hover:text-content'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[10px] font-semibold text-content uppercase tracking-wider mb-1">
                     Full (kg)
                   </label>
                   <input
@@ -1092,11 +1091,11 @@ export const CatalogManager: React.FC = () => {
                         setInitialTankGrossKg(e.target.value);
                       }
                     }}
-                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[42px] bg-surface border border-line-strong rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[10px] font-semibold text-content uppercase tracking-wider mb-1">
                     Empty (kg)
                   </label>
                   <input
@@ -1105,7 +1104,7 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={emptyWeightKg}
                     onChange={(e) => setEmptyWeightKg(e.target.value)}
-                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[42px] bg-surface border border-line-strong rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
@@ -1118,13 +1117,13 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={lowStockWeightKg}
                     onChange={(e) => setLowStockWeightKg(e.target.value)}
-                    className="w-full min-h-[42px] bg-[#121824] border border-amber-500/40 rounded-xl px-2.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400"
+                    className="w-full min-h-[42px] bg-surface border border-amber-500/40 rounded-xl px-2.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[10px] font-semibold text-content uppercase tracking-wider mb-1">
                     Start Open (kg)
                   </label>
                   <input
@@ -1133,11 +1132,11 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={initialTankGrossKg}
                     onChange={(e) => setInitialTankGrossKg(e.target.value)}
-                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[42px] bg-surface border border-line-strong rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[10px] font-semibold text-content uppercase tracking-wider mb-1">
                     Pending Tanks
                   </label>
                   <input
@@ -1146,7 +1145,7 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={initialPendingTanks}
                     onChange={(e) => setInitialPendingTanks(e.target.value)}
-                    className="w-full min-h-[42px] bg-[#121824] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[42px] bg-surface border border-line-strong rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -1155,7 +1154,7 @@ export const CatalogManager: React.FC = () => {
 
           {/* Initial Stock & Reorder Alert Level */}
           {measurementMode === 'KEG' ? null : measurementMode === 'MAKALI' || measurementMode === 'MURATINA' ? (
-            <div className="space-y-3 p-3 rounded-2xl bg-[#0E1420] border border-emerald-500/30">
+            <div className="space-y-3 p-3 rounded-2xl bg-ink-soft border border-emerald-500/30">
               <div className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">
                 {measurementMode === 'MURATINA'
                   ? 'Starting Stock (Full Containers + Extra Cash)'
@@ -1163,7 +1162,7 @@ export const CatalogManager: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-content mb-1">
                     {measurementMode === 'MURATINA'
                       ? (() => {
                           const vLabel = getContainerVolumeLabel({
@@ -1184,11 +1183,11 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={initialMakaliUnits}
                     onChange={(e) => setInitialMakaliUnits(e.target.value)}
-                    className="w-full min-h-[44px] bg-[#121824] border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] bg-surface border border-line-strong rounded-xl px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-semibold text-content mb-1">
                     Extra (sh)
                   </label>
                   <input
@@ -1198,12 +1197,12 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={initialMakaliRemKes}
                     onChange={(e) => setInitialMakaliRemKes(e.target.value)}
-                    className="w-full min-h-[44px] bg-[#121824] border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] bg-surface border border-line-strong rounded-xl px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
               {(() => {
-                const unitPrice = parseFloat(pricePerUnit) || parseFloat(sellingPrice) || 0;
+                const unitPrice = parseFloat(sellingPrice) || 0;
                 const m = normalizeMakali(
                   parseFloat(initialMakaliUnits) || 0,
                   parseFloat(initialMakaliRemKes) || 0,
@@ -1223,7 +1222,7 @@ export const CatalogManager: React.FC = () => {
                 ) : null;
               })()}
               <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                   {measurementMode === 'MURATINA'
                     ? 'Low Stock Alert Level (Containers)'
                     : 'Low Stock Alert Level (Full Units)'}
@@ -1234,14 +1233,14 @@ export const CatalogManager: React.FC = () => {
                   min="0"
                   value={reorderLevel}
                   onChange={(e) => setReorderLevel(e.target.value)}
-                  className="w-full bg-[#121824] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                  className="w-full bg-surface border border-line-strong rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
                 />
               </div>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                   Starting Stock Count
                 </label>
                 <input
@@ -1250,12 +1249,12 @@ export const CatalogManager: React.FC = () => {
                   min="0"
                   value={initialStock}
                   onChange={(e) => setInitialStock(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                   Low Stock Alert Level
                 </label>
                 <input
@@ -1264,7 +1263,7 @@ export const CatalogManager: React.FC = () => {
                   min="0"
                   value={reorderLevel}
                   onChange={(e) => setReorderLevel(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
                 />
               </div>
             </div>
@@ -1275,13 +1274,13 @@ export const CatalogManager: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowAddModal(false)}
-              className="min-h-[44px] py-3 px-4 rounded-xl bg-[#0E1420] border border-slate-800 text-slate-400 hover:text-white text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] py-3 px-4 rounded-xl bg-ink-soft border border-line text-muted hover:text-white text-xs font-semibold cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="flex-1 min-h-[44px] py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-950/50 cursor-pointer"
+              className="flex-1 min-h-[44px] py-3 px-4 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-950/50 cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>Add Drink</span>
@@ -1295,10 +1294,10 @@ export const CatalogManager: React.FC = () => {
   {/* 4. MODAL: EDIT PRODUCT (Dedicated Soft Adjustment Function) */}
   {editingProduct && (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#121824] border-t sm:border border-[#1E293B] rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 pb-safe">
+      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-surface border-t sm:border border-line rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 pb-safe">
         <div className="w-10 h-1 rounded-full bg-slate-700 mx-auto -mt-1 sm:hidden" />
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-3 border-b border-line">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
               <Edit2 className="w-4 h-4" />
@@ -1309,7 +1308,7 @@ export const CatalogManager: React.FC = () => {
           </div>
           <button
             onClick={() => setEditingProduct(null)}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-muted hover:text-white rounded-xl hover:bg-surface-2 cursor-pointer"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -1317,9 +1316,9 @@ export const CatalogManager: React.FC = () => {
         </div>
 
         {/* Current Live Status Strip */}
-        <div className="p-3 bg-[#0E1420] border border-slate-800 rounded-2xl flex items-center justify-between gap-3 text-xs">
+        <div className="p-3 bg-ink-soft border border-line rounded-2xl flex items-center justify-between gap-3 text-xs">
           <div className="min-w-0">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Current Shelf Stock</div>
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Current Shelf Stock</div>
             <div className="text-sm font-bold text-white mt-0.5 font-mono">
               {isUnitPlusCashProduct(editingProduct)
                 ? (() => {
@@ -1330,7 +1329,7 @@ export const CatalogManager: React.FC = () => {
                 : (
                   <>
                     {inventoryMap.get(editingProduct.id)?.quantityOnHand ?? 0}{' '}
-                    <span className="text-xs text-slate-400 font-sans font-normal">{editingProduct.unit.toLowerCase()}</span>
+                    <span className="text-xs text-muted font-sans font-normal">{editingProduct.unit.toLowerCase()}</span>
                   </>
                 )}
             </div>
@@ -1346,7 +1345,7 @@ export const CatalogManager: React.FC = () => {
               });
               setEditingProduct(null);
             }}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition cursor-pointer shrink-0"
+            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-content text-xs font-semibold transition cursor-pointer shrink-0"
           >
             Adjust Count
           </button>
@@ -1362,7 +1361,7 @@ export const CatalogManager: React.FC = () => {
         <form onSubmit={handleSaveProductEdit} className="space-y-4">
           {/* Drink Name */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
               Drink Name
             </label>
             <input
@@ -1370,20 +1369,20 @@ export const CatalogManager: React.FC = () => {
               required
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+              className="w-full bg-ink-soft border border-line-strong rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
             />
           </div>
 
           {/* Category & Unit */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                 Category
               </label>
               <select
                 value={editCategory}
                 onChange={(e) => setEditCategory(e.target.value as ProductCategory)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+                className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
               >
                 <option value="BEER">Beer</option>
                 <option value="CIDER">Cider</option>
@@ -1395,13 +1394,13 @@ export const CatalogManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                 Serving Unit
               </label>
               <select
                 value={editUnit}
                 onChange={(e) => setEditUnit(e.target.value as ProductUnit)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+                className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
               >
                 {units.map((u) => (
                   <option key={u.key} value={u.key}>
@@ -1415,8 +1414,10 @@ export const CatalogManager: React.FC = () => {
           {/* Wholesale Cost & Selling Price */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                Wholesale Cost (KES)
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
+                {editMeasurementMode === 'KEG' && editKegPricingMode === 'PER_KG'
+                  ? 'Buy Price / kg'
+                  : 'Wholesale Cost (KES)'}
               </label>
               <input
                 type="number"
@@ -1424,14 +1425,16 @@ export const CatalogManager: React.FC = () => {
                 min="0"
                 value={editBuyingPrice}
                 onChange={(e) => setEditBuyingPrice(e.target.value)}
-                className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-slate-200 focus:outline-none focus:border-sky-400"
+                className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-content focus:outline-none focus:border-sky-400"
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                  Selling Price (KES)
+                <label className="block text-xs font-semibold text-content uppercase tracking-wider">
+                  {editMeasurementMode === 'KEG' && editKegPricingMode === 'PER_KG'
+                    ? 'Sell Price / kg'
+                    : 'Selling Price (KES)'}
                 </label>
               </div>
               <input
@@ -1441,7 +1444,7 @@ export const CatalogManager: React.FC = () => {
                 required
                 value={editSellingPrice}
                 onChange={(e) => setEditSellingPrice(e.target.value)}
-                className="w-full bg-[#0E1420] border border-emerald-500/80 rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400"
+                className="w-full bg-ink-soft border border-emerald-500/80 rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-emerald-400 focus:outline-none focus:border-brand"
               />
             </div>
           </div>
@@ -1455,7 +1458,7 @@ export const CatalogManager: React.FC = () => {
           {/* Measurement Mode in Edit Modal */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1.5">
                 Measurement Type
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1474,36 +1477,19 @@ export const CatalogManager: React.FC = () => {
                       className={`min-h-[46px] px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
                         active
                           ? 'bg-sky-500/15 border-sky-500 text-sky-300'
-                          : 'bg-[#0E1420] border-slate-700 text-slate-300 hover:border-slate-500'
+                          : 'bg-ink-soft border-line-strong text-content hover:border-slate-500'
                       }`}
                     >
                       <div className="text-xs font-bold leading-tight">{opt.label}</div>
-                      <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{opt.sub}</div>
+                      <div className="text-[10px] text-muted leading-tight mt-0.5">{opt.sub}</div>
                     </button>
                   );
                 })}
               </div>
             </div>
-            {(editMeasurementMode === 'MAKALI' || editMeasurementMode === 'MURATINA') && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  {editMeasurementMode === 'MURATINA'
-                    ? 'Price Per Container (KES)'
-                    : 'Price Per Full Unit (KES)'}
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={editPricePerUnit}
-                  onChange={(e) => setEditPricePerUnit(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
-                />
-              </div>
-            )}
             {editMeasurementMode === 'MURATINA' && (
               <div>
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
                   Container Volume (L)
                 </label>
                 <input
@@ -1512,14 +1498,34 @@ export const CatalogManager: React.FC = () => {
                   min="0"
                   value={editVolumeTotal}
                   onChange={(e) => setEditVolumeTotal(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
                 />
               </div>
             )}
             {editMeasurementMode === 'KEG' && (
-              <div className="sm:col-span-2 grid grid-cols-3 gap-2">
+              <div className="sm:col-span-2 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { key: 'PER_KG', label: 'Per kg' },
+                    { key: 'PER_TANK', label: 'Per Tank' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setEditKegPricingMode(opt.key)}
+                      className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                        editKegPricingMode === opt.key
+                          ? 'bg-brand-tint border-brand text-brand-strong'
+                          : 'bg-ink-soft border-line text-muted hover:text-content'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[10px] font-semibold text-content uppercase tracking-wider mb-1">
                     Full (kg)
                   </label>
                   <input
@@ -1528,11 +1534,11 @@ export const CatalogManager: React.FC = () => {
                     min="1"
                     value={editFullWeightKg}
                     onChange={(e) => setEditFullWeightKg(e.target.value)}
-                    className="w-full min-h-[42px] bg-[#0E1420] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500"
+                    className="w-full min-h-[42px] bg-ink-soft border border-line-strong rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-[10px] font-semibold text-content uppercase tracking-wider mb-1">
                     Empty (kg)
                   </label>
                   <input
@@ -1541,7 +1547,7 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={editEmptyWeightKg}
                     onChange={(e) => setEditEmptyWeightKg(e.target.value)}
-                    className="w-full min-h-[42px] bg-[#0E1420] border border-slate-700 rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500"
+                    className="w-full min-h-[42px] bg-ink-soft border border-line-strong rounded-xl px-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-500"
                   />
                 </div>
                 <div>
@@ -1554,8 +1560,9 @@ export const CatalogManager: React.FC = () => {
                     min="0"
                     value={editLowStockWeightKg}
                     onChange={(e) => setEditLowStockWeightKg(e.target.value)}
-                    className="w-full min-h-[42px] bg-[#0E1420] border border-amber-500/40 rounded-xl px-2.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400"
+                    className="w-full min-h-[42px] bg-ink-soft border border-amber-500/40 rounded-xl px-2.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400"
                   />
+                </div>
                 </div>
               </div>
             )}
@@ -1563,7 +1570,7 @@ export const CatalogManager: React.FC = () => {
 
           {/* Low Stock Alert Level */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-semibold text-content uppercase tracking-wider mb-1">
               Low Stock Alert Level (Units)
             </label>
             <input
@@ -1572,7 +1579,7 @@ export const CatalogManager: React.FC = () => {
               min="0"
               value={editReorderLevel}
               onChange={(e) => setEditReorderLevel(e.target.value)}
-              className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
+              className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none"
             />
           </div>
 
@@ -1581,7 +1588,7 @@ export const CatalogManager: React.FC = () => {
             <button
               type="button"
               onClick={() => setEditingProduct(null)}
-              className="min-h-[44px] py-3 px-4 rounded-xl bg-[#0E1420] border border-slate-800 text-slate-400 hover:text-white text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] py-3 px-4 rounded-xl bg-ink-soft border border-line text-muted hover:text-white text-xs font-semibold cursor-pointer"
             >
               Cancel
             </button>
@@ -1601,9 +1608,9 @@ export const CatalogManager: React.FC = () => {
   {/* 4. MODAL: VIEW PRODUCT DETAILS */}
   {viewingProduct && (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#121824] border border-[#1E293B] rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4">
+      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-surface border border-line rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-3 border-b border-line">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
               <Info className="w-4 h-4" />
@@ -1614,7 +1621,7 @@ export const CatalogManager: React.FC = () => {
           </div>
           <button
             onClick={() => setViewingProduct(null)}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-muted hover:text-white rounded-xl hover:bg-surface-2 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -1622,24 +1629,24 @@ export const CatalogManager: React.FC = () => {
 
         {/* Status Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="p-3 bg-[#0E1420] border border-slate-800 rounded-2xl">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Retail Price</div>
+          <div className="p-3 bg-ink-soft border border-line rounded-2xl">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Retail Price</div>
             <div className="text-sm font-bold text-emerald-400 mt-0.5 font-mono tabular-nums">
               KES {viewingProduct.sellingPrice.toLocaleString()}
             </div>
           </div>
 
-          <div className="p-3 bg-[#0E1420] border border-slate-800 rounded-2xl">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Wholesale Cost</div>
-            <div className="text-sm font-bold text-slate-200 mt-0.5 font-mono tabular-nums">
+          <div className="p-3 bg-ink-soft border border-line rounded-2xl">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Wholesale Cost</div>
+            <div className="text-sm font-bold text-content mt-0.5 font-mono tabular-nums">
               {viewingProduct.buyingPrice !== undefined && viewingProduct.buyingPrice > 0
                 ? `KES ${viewingProduct.buyingPrice.toLocaleString()}`
                 : 'Not set'}
             </div>
           </div>
 
-          <div className="p-3 bg-[#0E1420] border border-slate-800 rounded-2xl">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Stock on Shelf</div>
+          <div className="p-3 bg-ink-soft border border-line rounded-2xl">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Stock on Shelf</div>
             <div className="text-sm font-bold text-white mt-0.5 font-mono tabular-nums">
               {isUnitPlusCashProduct(viewingProduct)
                 ? (() => {
@@ -1649,40 +1656,40 @@ export const CatalogManager: React.FC = () => {
                 : (
                   <>
                     {inventoryMap.get(viewingProduct.id)?.quantityOnHand ?? 0}{' '}
-                    <span className="text-xs text-slate-400 font-sans font-normal">{viewingProduct.unit.toLowerCase()}</span>
+                    <span className="text-xs text-muted font-sans font-normal">{viewingProduct.unit.toLowerCase()}</span>
                   </>
                 )}
             </div>
           </div>
 
-          <div className="p-3 bg-[#0E1420] border border-slate-800 rounded-2xl">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Category</div>
-            <div className="text-sm font-bold text-slate-200 mt-0.5 truncate">
+          <div className="p-3 bg-ink-soft border border-line rounded-2xl">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Category</div>
+            <div className="text-sm font-bold text-content mt-0.5 truncate">
               {viewingProduct.category.replace(/_/g, ' ')}
             </div>
           </div>
         </div>
 
         {/* Detailed Specs List */}
-        <div className="p-3.5 bg-[#0E1420] border border-slate-800/80 rounded-2xl space-y-2 text-xs">
-          <div className="flex items-center justify-between py-1 border-b border-slate-800/50">
-            <span className="text-slate-400">Serving Unit</span>
-            <span className="font-semibold text-slate-200 uppercase">{viewingProduct.unit}</span>
+        <div className="p-3.5 bg-ink-soft border border-line-soft rounded-2xl space-y-2 text-xs">
+          <div className="flex items-center justify-between py-1 border-b border-line-soft">
+            <span className="text-muted">Serving Unit</span>
+            <span className="font-semibold text-content uppercase">{viewingProduct.unit}</span>
           </div>
           {viewingProduct.volumeMl && (
-            <div className="flex items-center justify-between py-1 border-b border-slate-800/50">
-              <span className="text-slate-400">Volume</span>
-              <span className="font-semibold text-slate-200">{viewingProduct.volumeMl} ml</span>
+            <div className="flex items-center justify-between py-1 border-b border-line-soft">
+              <span className="text-muted">Volume</span>
+              <span className="font-semibold text-content">{viewingProduct.volumeMl} ml</span>
             </div>
           )}
-          <div className="flex items-center justify-between py-1 border-b border-slate-800/50">
-            <span className="text-slate-400">Low Stock Reorder Alert</span>
+          <div className="flex items-center justify-between py-1 border-b border-line-soft">
+            <span className="text-muted">Low Stock Reorder Alert</span>
             <span className="font-semibold text-amber-400 font-mono">
               Below {viewingProduct.reorderLevel || 5} units
             </span>
           </div>
           <div className="flex items-center justify-between py-1">
-            <span className="text-slate-400">Status</span>
+            <span className="text-muted">Status</span>
             <span className={`font-semibold font-mono ${viewingProduct.isArchived ? 'text-amber-400' : 'text-emerald-400'}`}>
               {viewingProduct.isArchived ? 'Archived' : 'Active on Counter'}
             </span>
@@ -1694,7 +1701,7 @@ export const CatalogManager: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewingProduct(null)}
-            className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-[#0E1420] border border-slate-800 text-slate-300 hover:text-white text-xs font-semibold cursor-pointer"
+            className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-ink-soft border border-line text-content hover:text-white text-xs font-semibold cursor-pointer"
           >
             Close
           </button>
@@ -1720,7 +1727,7 @@ export const CatalogManager: React.FC = () => {
   {/* 5. MODAL: CONFIRM ARCHIVE / DELETE */}
  {deletingProduct && (
  <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-sm">
- <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#121824] border-t sm:border border-[#1E293B] rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 shadow-2xl space-y-4 pb-safe">
+ <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-surface border-t sm:border border-line rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 shadow-2xl space-y-4 pb-safe">
  <div className="flex items-center gap-2.5 text-red-400">
  <div className="w-9 h-9 rounded-xl bg-red-950/60 border border-red-500/40 flex items-center justify-center">
  <Trash2 className="w-4 h-4" />
@@ -1731,14 +1738,14 @@ export const CatalogManager: React.FC = () => {
  </div>
 
  <div className="space-y-2">
- <div className="p-3 rounded-2xl bg-[#0E1420] border border-slate-800 text-xs">
+ <div className="p-3 rounded-2xl bg-ink-soft border border-line text-xs">
  <div className="font-bold text-white flex items-center gap-1.5">
  <Archive className="w-3.5 h-3.5 text-amber-400" />
  <span>Archive</span>
  </div>
  </div>
 
- <div className="p-3 rounded-2xl bg-[#0E1420] border border-slate-800 text-xs">
+ <div className="p-3 rounded-2xl bg-ink-soft border border-line text-xs">
  <div className="font-bold text-red-400 flex items-center gap-1.5">
  <Trash2 className="w-3.5 h-3.5" />
  <span>Delete</span>
@@ -1750,7 +1757,7 @@ export const CatalogManager: React.FC = () => {
  <button
  type="button"
  onClick={() => setDeletingProduct(null)}
- className="min-h-[44px] py-2.5 px-3.5 rounded-xl bg-[#0E1420] border border-slate-800 text-slate-400 hover:text-white text-xs font-semibold cursor-pointer"
+ className="min-h-[44px] py-2.5 px-3.5 rounded-xl bg-ink-soft border border-line text-muted hover:text-white text-xs font-semibold cursor-pointer"
  >
  Cancel
  </button>

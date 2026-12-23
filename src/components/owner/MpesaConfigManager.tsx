@@ -185,7 +185,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  return (
  <div className="space-y-6 pb-24 md:pb-12">
  {/* 1. Top Header & Action Banner */}
- <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
+ <div className="bg-surface border border-line rounded-3xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
  <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative z-10">
@@ -197,7 +197,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
 
  <button
  onClick={handleOpenAdd}
- className="py-3 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-950/60 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
+ className="py-3 px-5 rounded-2xl bg-brand hover:bg-brand-strong text-brand-ink font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-950/60 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
  >
  <Plus className="w-4 h-4" />
  <span>Add M-Pesa Account</span>
@@ -217,8 +217,8 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  key={acc.id}
  className={`rounded-3xl p-5 border transition-all relative flex flex-col justify-between ${
  isAccPrimary
- ? 'bg-[#121A28] border-emerald-500/60 shadow-lg shadow-emerald-950/20'
- : 'bg-[#121824] border-[#1E293B] hover:border-slate-700'
+ ? 'bg-surface border-emerald-500/60 shadow-lg shadow-emerald-950/20'
+ : 'bg-surface border-line hover:border-line-strong'
  }`}
  >
  <div className="space-y-3">
@@ -242,14 +242,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  <button
  onClick={() => handleOpenEdit(acc)}
  title="Edit Account"
- className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+ className="p-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-content hover:text-white transition-colors cursor-pointer"
  >
  <Edit2 className="w-3.5 h-3.5" />
  </button>
  <button
  onClick={() => setDeletingId(acc.id)}
  title="Delete Account"
- className="p-2 rounded-xl bg-slate-800/80 hover:bg-red-950/60 text-slate-400 hover:text-red-400 transition-colors cursor-pointer"
+ className="p-2 rounded-xl bg-surface-2 hover:bg-red-950/60 text-muted hover:text-red-400 transition-colors cursor-pointer"
  >
  <Trash2 className="w-3.5 h-3.5" />
  </button>
@@ -257,9 +257,9 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  </div>
 
  {/* Card Body: Identifiers */}
- <div className="p-3.5 rounded-2xl bg-[#0B0F17] border border-slate-800/80 flex items-center justify-between">
+ <div className="p-3.5 rounded-2xl bg-ink-soft border border-line-soft flex items-center justify-between">
  <div>
- <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">
+ <span className="text-[10px] font-mono uppercase tracking-wider text-faint block">
  {acc.accountType === 'BUY_GOODS_TILL' && 'Till Number'}
  {acc.accountType === 'PAYBILL' && 'Business Shortcode'}
  {acc.accountType === 'POCHI_LA_BIASHARA' && 'Pochi Mobile No.'}
@@ -270,7 +270,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  {acc.identifier}
  </span>
  {acc.accountNumber && (
- <span className="text-xs font-mono text-slate-300 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
+ <span className="text-xs font-mono text-content bg-surface-2 px-2 py-0.5 rounded border border-line-strong">
  Acc: {acc.accountNumber}
  </span>
  )}
@@ -282,7 +282,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
 
  {/* Notes / description */}
  {acc.notes && (
- <p className="text-xs text-slate-400 italic px-1">
+ <p className="text-xs text-muted italic px-1">
  "{acc.notes}"
  </p>
  )}
@@ -290,10 +290,10 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
 
  {/* Card Bottom: Primary Toggle */}
  {!isAccPrimary && (
- <div className="pt-3 border-t border-slate-800/80 flex items-center justify-end mt-3">
+ <div className="pt-3 border-t border-line-soft flex items-center justify-end mt-3">
  <button
  onClick={() => handleSetPrimary(acc.id)}
- className="text-xs font-bold text-slate-300 hover:text-amber-400 py-1 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700/80 transition-colors flex items-center gap-1.5 cursor-pointer"
+ className="text-xs font-bold text-content hover:text-amber-400 py-1 px-2.5 rounded-lg bg-surface-2 hover:bg-surface-3/80 transition-colors flex items-center gap-1.5 cursor-pointer"
  >
  <Star className="w-3.5 h-3.5 text-amber-400" />
  <span>Make Primary</span>
@@ -309,7 +309,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  {/* 4. Delete Confirmation Dialog */}
  {deletingId && (
  <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
- <div className="bg-[#121824] border border-red-500/40 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
+ <div className="bg-surface border border-red-500/40 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
  <div className="w-12 h-12 rounded-2xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 mx-auto">
  <Trash2 className="w-6 h-6" />
  </div>
@@ -319,7 +319,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  <div className="grid grid-cols-2 gap-2 pt-2">
  <button
  onClick={() => setDeletingId(null)}
- className="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
+ className="py-3 px-4 rounded-xl bg-surface-2 hover:bg-surface-3 text-xs font-bold text-content cursor-pointer"
  >
  Cancel
  </button>
@@ -337,9 +337,9 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  {/* 5. ADD / EDIT M-PESA MODAL */}
  {modalMode && (
  <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
- <div className="bg-[#121824] border border-[#1E293B] rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-5 my-auto">
+ <div className="bg-surface border border-line rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-5 my-auto">
  {/* Modal Header */}
- <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+ <div className="flex items-center justify-between pb-3 border-b border-line">
  <div className="flex items-center gap-2.5">
  <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
  <Smartphone className="w-5 h-5" />
@@ -348,14 +348,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  <h3 className="text-lg font-black text-white tracking-tight">
  {modalMode === 'ADD' ? 'Add M-Pesa Account' : 'Edit M-Pesa Account'}
  </h3>
- <p className="text-[11px] text-slate-400 font-mono">
+ <p className="text-[11px] text-muted font-mono">
  {currentBiz.name}
  </p>
  </div>
  </div>
  <button
  onClick={resetForm}
- className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+ className="p-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-muted hover:text-white transition-colors cursor-pointer"
  >
  <X className="w-4 h-4" />
  </button>
@@ -372,7 +372,7 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  <form onSubmit={handleSave} className="space-y-4">
  {/* Account Type Selector */}
  <div className="space-y-1.5">
- <label className="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">
+ <label className="text-xs font-bold text-content uppercase tracking-wider font-mono">
  Account Type
  </label>
  <div className="grid grid-cols-2 gap-2">
@@ -382,14 +382,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  className={`p-3 rounded-2xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
  accountType === 'BUY_GOODS_TILL'
  ? 'bg-emerald-500/15 border-emerald-500 text-emerald-400 shadow-md shadow-emerald-950/30'
- : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700'
+ : 'bg-ink-soft border-line text-muted hover:border-line-strong'
  }`}
  >
  <div className="flex items-center gap-1.5 text-xs font-black">
  <Store className="w-3.5 h-3.5" />
  <span>Buy Goods (Till)</span>
  </div>
- <span className="text-[10px] text-slate-400 font-normal leading-tight">
+ <span className="text-[10px] text-muted font-normal leading-tight">
  Standard counter till (5-7 digits)
  </span>
  </button>
@@ -400,14 +400,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  className={`p-3 rounded-2xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
  accountType === 'PAYBILL'
  ? 'bg-sky-500/15 border-sky-500 text-sky-400 shadow-md shadow-sky-950/30'
- : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700'
+ : 'bg-ink-soft border-line text-muted hover:border-line-strong'
  }`}
  >
  <div className="flex items-center gap-1.5 text-xs font-black">
  <Receipt className="w-3.5 h-3.5" />
  <span>Paybill</span>
  </div>
- <span className="text-[10px] text-slate-400 font-normal leading-tight">
+ <span className="text-[10px] text-muted font-normal leading-tight">
  Shortcode + Account number
  </span>
  </button>
@@ -418,14 +418,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  className={`p-3 rounded-2xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
  accountType === 'POCHI_LA_BIASHARA'
  ? 'bg-teal-500/15 border-teal-500 text-teal-400 shadow-md shadow-teal-950/30'
- : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700'
+ : 'bg-ink-soft border-line text-muted hover:border-line-strong'
  }`}
  >
  <div className="flex items-center gap-1.5 text-xs font-black">
  <Smartphone className="w-3.5 h-3.5" />
  <span>Pochi la Biashara</span>
  </div>
- <span className="text-[10px] text-slate-400 font-normal leading-tight">
+ <span className="text-[10px] text-muted font-normal leading-tight">
  Safaricom business phone wallet
  </span>
  </button>
@@ -436,14 +436,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  className={`p-3 rounded-2xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
  accountType === 'SEND_MONEY'
  ? 'bg-amber-500/15 border-amber-500 text-amber-400 shadow-md shadow-amber-950/30'
- : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700'
+ : 'bg-ink-soft border-line text-muted hover:border-line-strong'
  }`}
  >
  <div className="flex items-center gap-1.5 text-xs font-black">
  <Smartphone className="w-3.5 h-3.5" />
  <span>Send Money</span>
  </div>
- <span className="text-[10px] text-slate-400 font-normal leading-tight">
+ <span className="text-[10px] text-muted font-normal leading-tight">
  Direct mobile float transfer
  </span>
  </button>
@@ -452,20 +452,20 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
 
  {/* Account Label / Name */}
  <div className="space-y-1.5">
- <label className="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">
+ <label className="text-xs font-bold text-content uppercase tracking-wider font-mono">
  Station / Account Name
  </label>
  <input
  type="text"
  value={accountName}
  onChange={(e) => setAccountName(e.target.value)}
- className="w-full py-3 px-3.5 rounded-2xl bg-slate-900 border border-slate-800 focus:border-emerald-500 text-white text-sm outline-none transition-colors"
+ className="w-full py-3 px-3.5 rounded-2xl bg-ink-soft border border-line focus:border-brand text-white text-sm outline-none transition-colors"
  />
  </div>
 
  {/* Number / Identifier */}
  <div className="space-y-1.5">
- <label className="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">
+ <label className="text-xs font-bold text-content uppercase tracking-wider font-mono">
  {accountType === 'BUY_GOODS_TILL' && 'Till Number'}
  {accountType === 'PAYBILL' && 'Business Paybill Number (Shortcode)'}
  {accountType === 'POCHI_LA_BIASHARA' && 'Pochi Mobile Number'}
@@ -475,14 +475,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  type="text"
  value={identifier}
  onChange={(e) => setIdentifier(e.target.value)}
- className="w-full py-3 px-3.5 rounded-2xl bg-slate-900 border border-slate-800 focus:border-emerald-500 text-emerald-400 font-mono font-bold text-base outline-none tracking-wider transition-colors"
+ className="w-full py-3 px-3.5 rounded-2xl bg-ink-soft border border-line focus:border-brand text-emerald-400 font-mono font-bold text-base outline-none tracking-wider transition-colors"
  />
  </div>
 
  {/* Conditional Paybill Account Number */}
  {accountType === 'PAYBILL' && (
  <div className="space-y-1.5 animate-in fade-in duration-150">
- <label className="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono flex items-center justify-between">
+ <label className="text-xs font-bold text-content uppercase tracking-wider font-mono flex items-center justify-between">
  <span>Paybill Account Number / Name</span>
  <span className="text-[10px] text-sky-400 normal-case">Required for Paybill</span>
  </label>
@@ -490,21 +490,21 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  type="text"
  value={accountNumber}
  onChange={(e) => setAccountNumber(e.target.value)}
- className="w-full py-3 px-3.5 rounded-2xl bg-slate-900 border border-slate-800 focus:border-sky-500 text-white font-mono text-sm outline-none transition-colors uppercase"
+ className="w-full py-3 px-3.5 rounded-2xl bg-ink-soft border border-line focus:border-sky-500 text-white font-mono text-sm outline-none transition-colors uppercase"
  />
- <span className="text-[10px] text-slate-500 block">
+ <span className="text-[10px] text-faint block">
  What customers enter in the "Account Number" field on their phone.
  </span>
  </div>
  )}
 
  {/* Primary Toggle */}
- <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-3">
+ <div className="p-3.5 rounded-2xl bg-ink-soft border border-line flex items-center justify-between gap-3">
  <div className="space-y-0.5">
  <span className="text-xs font-bold text-white block">
  Make this the Primary M-Pesa Channel
  </span>
- <span className="text-[10px] text-slate-400 block leading-tight">
+ <span className="text-[10px] text-muted block leading-tight">
  Attendants will use this balance for shift opening & closing audits.
  </span>
  </div>
@@ -518,14 +518,14 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
 
  {/* Placement / Notes */}
  <div className="space-y-1.5">
- <label className="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">
+ <label className="text-xs font-bold text-content uppercase tracking-wider font-mono">
  Note
  </label>
  <input
  type="text"
  value={notes}
  onChange={(e) => setNotes(e.target.value)}
- className="w-full py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 focus:border-slate-600 text-slate-300 text-xs outline-none"
+ className="w-full py-2.5 px-3 rounded-xl bg-ink-soft border border-line focus:border-slate-600 text-content text-xs outline-none"
  />
  </div>
 
@@ -534,13 +534,13 @@ export const MpesaConfigManager: React.FC<MpesaConfigManagerProps> = () => {
  <button
  type="button"
  onClick={resetForm}
- className="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
+ className="py-3 px-4 rounded-xl bg-surface-2 hover:bg-surface-3 text-xs font-bold text-content cursor-pointer"
  >
  Cancel
  </button>
  <button
  type="submit"
- className="py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/60 transition-all active:scale-[0.98]"
+ className="py-3 px-4 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/60 transition-all active:scale-[0.98]"
  >
  <Check className="w-4 h-4" />
  <span>{modalMode === 'ADD' ? 'Add Account' : 'Save Changes'}</span>

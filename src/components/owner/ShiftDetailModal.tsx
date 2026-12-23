@@ -14,6 +14,7 @@ import {
   formatMakali,
   formatMakaliDelta,
 } from '../../utils/makali';
+import { isKegProduct, calculateKegShiftSales, formatKegWeight } from '../../utils/keg';
 
 interface ShiftDetailModalProps {
   shift: Shift;
@@ -49,7 +50,7 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-xs">
-      <div className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto bg-[#111622] border-t sm:border border-[#1E2638] rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-xl space-y-5 pb-safe">
+      <div className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto bg-surface border-t sm:border border-line rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-xl space-y-5 pb-safe">
         <div className="w-10 h-1 rounded-full bg-line-strong mx-auto -mt-1 sm:hidden" />
         {/* Header */}
         <div className="flex items-start sm:items-center justify-between gap-2 pb-3 border-b border-line-soft">
@@ -192,16 +193,18 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
 
         {/* Item Stock Table (Desktop) + Card List (Mobile) */}
         <div className="space-y-2">
-          <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+          <h3 className="text-xs font-semibold text-content uppercase tracking-wider">
             Stock Count Breakdown
           </h3>
 
           {/* Phone-first compact card list */}
-          <div className="sm:hidden border border-slate-800 rounded-xl bg-[#0D1117] divide-y divide-slate-800/60">
+          <div className="sm:hidden border border-line rounded-xl bg-ink-soft divide-y divide-line-soft">
             {stockItems.map((item) => {
               const added = item.additions + (item.transfersIn || 0);
               const prod = productsMap.get(item.productId);
               const isMakali = isUnitPlusCashProduct(prod);
+              const isKeg = isKegProduct(prod);
+              const kegCalc = isKeg ? calculateKegShiftSales(item, prod) : null;
               const price = getMakaliUnitPrice(prod, item.sellingPrice);
               const openM = isMakali ? resolveOpeningMakali(item, prod) : null;
               const availM = isMakali ? resolveAvailableMakali(item, prod) : null;
@@ -211,9 +214,11 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
               const soldM = isMakali && closeM
                 ? calculateMakaliSold(availM!, closeM, price).sold
                 : null;
-              const revKes = isMakali
+              const revKes = isKeg
+                ? (item.expectedSalesValue ?? kegCalc!.revenue)
+                : isMakali
                 ? (item.expectedSalesValue ?? soldM?.totalKes ?? 0)
-                : item.recordedSales * item.sellingPrice;
+                : Math.round(item.recordedSales * item.sellingPrice * 100) / 100;
 
               return (
                 <div key={item.id} className="p-3 space-y-1.5">
@@ -225,16 +230,20 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                       KES {revKes.toLocaleString()}
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5 text-[11px] font-mono tabular-nums text-center bg-[#111622] rounded-lg py-1.5 px-2">
+                  <div className="grid grid-cols-4 gap-1.5 text-[11px] font-mono tabular-nums text-center bg-surface rounded-lg py-1.5 px-2">
                     <div>
-                      <span className="text-[10px] text-slate-500 block font-sans">Open</span>
-                      <span className="text-slate-300">
-                        {isMakali ? formatMakali(openM!.units, openM!.remainderKes, price, prod) : item.openingPhysicalCount}
+                      <span className="text-[10px] text-faint block font-sans">Open</span>
+                      <span className="text-content">
+                        {isKeg
+                          ? `${formatKegWeight(kegCalc!.openingTankGrossKg)}kg`
+                          : isMakali
+                          ? formatMakali(openM!.units, openM!.remainderKes, price, prod)
+                          : item.openingPhysicalCount}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-500 block font-sans">+Add</span>
-                      <span className={added > 0 ? 'text-emerald-400' : added < 0 ? 'text-rose-400' : 'text-slate-500'}>
+                      <span className="text-[10px] text-faint block font-sans">+Add</span>
+                      <span className={added > 0 ? 'text-emerald-400' : added < 0 ? 'text-rose-400' : 'text-faint'}>
                         {isMakali
                           ? formatMakaliDelta(added, price, undefined, undefined, prod)
                           : added > 0
@@ -245,17 +254,21 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-500 block font-sans">Sold</span>
+                      <span className="text-[10px] text-faint block font-sans">Sold</span>
                       <span className="text-white font-bold">
-                        {isMakali
+                        {isKeg
+                          ? `${formatKegWeight(kegCalc!.totalSoldKg)}kg`
+                          : isMakali
                           ? (soldM ? formatMakali(soldM.units, soldM.remainderKes, price, prod) : '0')
                           : item.recordedSales}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-500 block font-sans">Close</span>
-                      <span className="text-slate-300">
-                        {isMakali
+                      <span className="text-[10px] text-faint block font-sans">Close</span>
+                      <span className="text-content">
+                        {isKeg
+                          ? `${formatKegWeight(kegCalc!.currentGrossKg)}kg`
+                          : isMakali
                           ? (closeM ? formatMakali(closeM.units, closeM.remainderKes, price, prod) : '-')
                           : (item.closingPhysicalCount ?? '-')}
                       </span>
@@ -266,9 +279,9 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
             })}
           </div>
 
-          <div className="hidden sm:block overflow-x-auto border border-slate-800 rounded-xl bg-[#0D1117]">
+          <div className="hidden sm:block overflow-x-auto border border-line rounded-xl bg-ink-soft">
             <table className="w-full text-xs text-left">
-              <thead className="bg-[#111622] text-slate-400 font-mono text-[10px] uppercase border-b border-slate-800">
+              <thead className="bg-surface text-muted font-mono text-[10px] uppercase border-b border-line">
                 <tr>
                   <th className="py-2 px-3">Beverage</th>
                   <th className="py-2 px-2 text-center">Open</th>
@@ -279,11 +292,13 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                   <th className="py-2 px-3 text-right">Revenue</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
+              <tbody className="divide-y divide-line-soft font-mono">
                 {stockItems.map((item) => {
                   const added = item.additions + (item.transfersIn || 0);
                   const prod = productsMap.get(item.productId);
                   const isMakali = isUnitPlusCashProduct(prod);
+                  const isKeg = isKegProduct(prod);
+                  const kegCalc = isKeg ? calculateKegShiftSales(item, prod) : null;
                   const price = getMakaliUnitPrice(prod, item.sellingPrice);
                   const openM = isMakali ? resolveOpeningMakali(item, prod) : null;
                   const availM = isMakali ? resolveAvailableMakali(item, prod) : null;
@@ -293,19 +308,25 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                   const soldM = isMakali && closeM
                     ? calculateMakaliSold(availM!, closeM, price).sold
                     : null;
-                  const revKes = isMakali
+                  const revKes = isKeg
+                    ? (item.expectedSalesValue ?? kegCalc!.revenue)
+                    : isMakali
                     ? (item.expectedSalesValue ?? soldM?.totalKes ?? 0)
-                    : item.recordedSales * item.sellingPrice;
+                    : Math.round(item.recordedSales * item.sellingPrice * 100) / 100;
 
                   return (
-                    <tr key={item.id} className="hover:bg-slate-900/40">
-                      <td className="py-2 px-3 font-sans font-medium text-slate-200">
+                    <tr key={item.id} className="hover:bg-ink-soft">
+                      <td className="py-2 px-3 font-sans font-medium text-content">
                         {item.productName}
                       </td>
-                      <td className="py-2 px-2 text-center text-slate-400">
-                        {isMakali ? formatMakali(openM!.units, openM!.remainderKes, price, prod) : item.openingPhysicalCount}
+                      <td className="py-2 px-2 text-center text-muted">
+                        {isKeg
+                          ? `${formatKegWeight(kegCalc!.openingTankGrossKg)}kg`
+                          : isMakali
+                          ? formatMakali(openM!.units, openM!.remainderKes, price, prod)
+                          : item.openingPhysicalCount}
                       </td>
-                      <td className={`py-2 px-2 text-center ${added < 0 ? 'text-rose-400 font-bold' : added > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}`}>
+                      <td className={`py-2 px-2 text-center ${added < 0 ? 'text-rose-400 font-bold' : added > 0 ? 'text-emerald-400 font-bold' : 'text-faint'}`}>
                         {isMakali
                           ? (added !== 0 ? formatMakaliDelta(added, price, undefined, undefined, prod) : '-')
                           : added > 0
@@ -329,16 +350,20 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
                               : item.ownerAdjustments}
                           </span>
                         ) : (
-                          <span className="text-slate-600">-</span>
+                          <span className="text-faint">-</span>
                         )}
                       </td>
                       <td className="py-2 px-2 text-center text-white font-bold">
-                        {isMakali
+                        {isKeg
+                          ? `${formatKegWeight(kegCalc!.totalSoldKg)}kg`
+                          : isMakali
                           ? (soldM ? formatMakali(soldM.units, soldM.remainderKes, price, prod) : '0')
                           : item.recordedSales}
                       </td>
-                      <td className="py-2 px-2 text-center text-slate-300">
-                        {isMakali
+                      <td className="py-2 px-2 text-center text-content">
+                        {isKeg
+                          ? `${formatKegWeight(kegCalc!.currentGrossKg)}kg`
+                          : isMakali
                           ? (closeM ? formatMakali(closeM.units, closeM.remainderKes, price, prod) : '-')
                           : (item.closingPhysicalCount ?? '-')}
                       </td>
@@ -356,15 +381,15 @@ export const ShiftDetailModal: React.FC<ShiftDetailModalProps> = ({ shift: initi
         {/* Shift Expenses */}
         {expenses.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+            <h3 className="text-xs font-semibold text-content uppercase tracking-wider">
               Shift Expenses
             </h3>
-            <div className="border border-slate-800 rounded-xl divide-y divide-slate-800 bg-[#0D1117] text-xs">
+            <div className="border border-line rounded-xl divide-y divide-line-soft bg-ink-soft text-xs">
               {expenses.map((exp) => (
                 <div key={exp.id} className="p-2.5 flex items-center justify-between">
                   <div>
-                    <div className="font-medium text-slate-200">{exp.description}</div>
-                    <div className="text-[10px] text-slate-500 font-mono">{exp.category} · Cash</div>
+                    <div className="font-medium text-content">{exp.description}</div>
+                    <div className="text-[10px] text-faint font-mono">{exp.category} · Cash</div>
                   </div>
                   <div className="font-mono font-semibold text-rose-400">
                     -KES {exp.amount.toLocaleString()}

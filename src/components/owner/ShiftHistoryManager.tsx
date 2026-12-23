@@ -138,7 +138,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
     <div className="space-y-4">
       {/* Header with Title and Export - Hidden in search-only mode */}
       {!isSearchOnly && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#121824] border border-[#1E293B] p-4 sm:p-5 rounded-3xl shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface border border-line p-4 sm:p-5 rounded-3xl shadow-lg">
           <div>
             <h2 className="text-lg sm:text-xl font-black text-white tracking-tight flex items-center gap-2">
               <Clock className="w-5 h-5 text-emerald-400" />
@@ -150,7 +150,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="self-start sm:self-auto py-2 px-3.5 rounded-xl bg-[#0E1420] hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+              className="self-start sm:self-auto py-2 px-3.5 rounded-xl bg-ink-soft hover:bg-surface-2 border border-line-strong text-xs font-semibold text-content hover:text-white flex items-center gap-2 transition-all cursor-pointer shadow-sm"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
               <span>Export Summary CSV</span>
@@ -160,9 +160,9 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
       )}
 
       {/* Search Bar */}
-      <div className="bg-[#121824] border border-[#1E293B] p-3 sm:p-4 rounded-2xl shadow-md space-y-2.5">
+      <div className="bg-surface border border-line p-3 sm:p-4 rounded-2xl shadow-md space-y-2.5">
         <div className="relative flex items-center">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+          <Search className="w-4 h-4 text-muted absolute left-3.5 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -171,13 +171,13 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
               setShowAllLimit(false);
             }}
             aria-label="Search shifts"
-            className="w-full bg-[#0E1420] border border-slate-700 focus:border-emerald-500 rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm text-white focus:outline-none transition-colors"
+            className="w-full bg-ink-soft border border-line-strong focus:border-brand rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm text-white focus:outline-none transition-colors"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-3 p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              className="absolute right-3 p-1 text-muted hover:text-white rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
               title="Clear search"
             >
               <X className="w-3.5 h-3.5" />
@@ -187,8 +187,8 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
 
         {/* Quick Suggestion Chips */}
         {attendants.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] text-slate-400 scrollbar-none">
-            <span className="font-semibold text-slate-500 uppercase text-[10px] shrink-0 mr-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] text-muted scrollbar-none">
+            <span className="font-semibold text-faint uppercase text-[10px] shrink-0 mr-1">
               Quick Filter:
             </span>
             {attendants.map((name) => (
@@ -199,7 +199,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
                 className={`px-2 py-0.5 rounded-lg border text-xs font-medium shrink-0 transition-colors cursor-pointer ${
                   searchQuery.toLowerCase().includes(name.toLowerCase())
                     ? 'bg-emerald-950 text-emerald-300 border-emerald-600'
-                    : 'bg-[#0E1420] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+                    : 'bg-ink-soft text-content border-line hover:border-line-strong hover:text-white'
                 }`}
               >
                 {name}
@@ -211,7 +211,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
                 const now = new Date();
                 setSearchQuery(now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
               }}
-              className="px-2 py-0.5 rounded-lg bg-[#0E1420] text-slate-300 border border-slate-800 hover:border-slate-700 hover:text-white text-xs font-medium shrink-0 transition-colors cursor-pointer"
+              className="px-2 py-0.5 rounded-lg bg-ink-soft text-content border border-line hover:border-line-strong hover:text-white text-xs font-medium shrink-0 transition-colors cursor-pointer"
             >
               Today
             </button>
@@ -223,8 +223,8 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
       {(!isSearchOnly || searchQuery.trim()) && (
         <div className="space-y-3">
           {filteredShifts.length === 0 ? (
-          <div className="p-8 sm:p-12 text-center bg-[#121824] border border-[#1E293B] rounded-3xl space-y-3">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500">
+          <div className="p-8 sm:p-12 text-center bg-surface border border-line rounded-3xl space-y-3">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-ink-soft border border-line flex items-center justify-center text-faint">
               <Search className="w-6 h-6" />
             </div>
             <div className="text-sm font-bold text-white">
@@ -234,7 +234,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="inline-flex items-center gap-1.5 py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 py-2 px-4 rounded-xl bg-surface-2 hover:bg-surface-3 text-xs font-semibold text-white transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Search</span>
@@ -252,21 +252,21 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
                 <div
                   key={shift.id}
                   onClick={() => onSelectShift(shift)}
-                  className="bg-[#121824] hover:bg-[#151D2C] border border-[#1E293B] hover:border-slate-700 p-4 rounded-2xl transition-all cursor-pointer shadow-sm group"
+                  className="bg-surface hover:bg-surface-2 border border-line hover:border-line-strong p-4 rounded-2xl transition-all cursor-pointer shadow-sm group"
                 >
                   {/* Top Bar: Status and Date */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pb-2.5 border-b border-slate-800/80">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pb-2.5 border-b border-line-soft">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
                         className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
                           isActive
-                            ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/80 animate-pulse'
+                            ? 'bg-warn-tint text-warn border border-warn-line'
                             : isClosed
-                            ? 'bg-slate-800 text-slate-300 border border-slate-700'
-                            : 'bg-amber-950 text-amber-300 border border-amber-800'
+                            ? 'bg-surface-2 text-content border border-line-strong'
+                            : 'bg-surface-2 text-muted border border-line'
                         }`}
                       >
-                        {shift.status.replace(/_/g, ' ')}
+                        {isActive ? 'Draft' : isClosed ? 'Closed' : shift.status.replace(/_/g, ' ')}
                       </span>
                       {shift.isReviewedByOwner && (
                         <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800/60 flex items-center gap-1">
@@ -276,8 +276,8 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                      <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <div className="flex items-center gap-1.5 text-xs text-muted">
+                      <Calendar className="w-3.5 h-3.5 text-faint shrink-0" />
                       <span>{formatShiftDate(shift.openedAt, shift.closedAt)}</span>
                     </div>
                   </div>
@@ -285,14 +285,14 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
                   {/* Attendant & Overview */}
                   <div className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl bg-[#0E1420] border border-slate-800 flex items-center justify-center text-slate-300 group-hover:text-emerald-400 group-hover:border-emerald-600 transition-colors">
+                      <div className="w-8 h-8 rounded-xl bg-ink-soft border border-line flex items-center justify-center text-content group-hover:text-emerald-400 group-hover:border-emerald-600 transition-colors">
                         <User className="w-4 h-4" />
                       </div>
                       <div>
                         <div className="text-xs sm:text-sm font-bold text-white">
                           {shift.workerName}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-muted">
                           {shift.recordedSalesCount || 0} drinks sold
                         </div>
                       </div>
@@ -301,32 +301,32 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
                     {/* Financial Metrics Strip */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-right">
                       {/* 1. Total Amount */}
-                      <div className="bg-[#0E1420] px-2.5 py-1.5 rounded-xl border border-slate-800 text-left sm:text-right">
-                        <div className="text-[10px] text-slate-400 uppercase font-sans">Total Amount</div>
+                      <div className="bg-ink-soft px-2.5 py-1.5 rounded-xl border border-line text-left sm:text-right">
+                        <div className="text-[10px] text-muted uppercase font-sans">Total Amount</div>
                         <div className="text-xs font-mono font-bold text-white">
                           KES {(shift.expectedSalesRevenue || 0).toLocaleString()}
                         </div>
                       </div>
 
                       {/* 2. Cash Returned */}
-                      <div className="bg-[#0E1420] px-2.5 py-1.5 rounded-xl border border-slate-800 text-left sm:text-right">
-                        <div className="text-[10px] text-slate-400 uppercase font-sans">Cash Returned</div>
+                      <div className="bg-ink-soft px-2.5 py-1.5 rounded-xl border border-line text-left sm:text-right">
+                        <div className="text-[10px] text-muted uppercase font-sans">Cash Returned</div>
                         <div className="text-xs font-mono font-bold text-emerald-400">
                           KES {(shift.calculatedCashIncome || 0).toLocaleString()}
                         </div>
                       </div>
 
                       {/* 3. M-Pesa Income */}
-                      <div className="bg-[#0E1420] px-2.5 py-1.5 rounded-xl border border-slate-800 text-left sm:text-right">
-                        <div className="text-[10px] text-slate-400 uppercase font-sans">M-Pesa Income</div>
+                      <div className="bg-ink-soft px-2.5 py-1.5 rounded-xl border border-line text-left sm:text-right">
+                        <div className="text-[10px] text-muted uppercase font-sans">M-Pesa Income</div>
                         <div className="text-xs font-mono font-bold text-emerald-400">
                           KES {(shift.calculatedMpesaIncome || 0).toLocaleString()}
                         </div>
                       </div>
 
                       {/* 4. Variance renamed to Short / Tip / Balanced */}
-                      <div className="bg-[#0E1420] px-2.5 py-1.5 rounded-xl border border-slate-800 text-left sm:text-right">
-                        <div className="text-[10px] text-slate-400 uppercase font-sans">
+                      <div className="bg-ink-soft px-2.5 py-1.5 rounded-xl border border-line text-left sm:text-right">
+                        <div className="text-[10px] text-muted uppercase font-sans">
                           {variance < 0 ? 'Short' : variance > 0 ? 'Tip' : 'Balanced'}
                         </div>
                         <div
@@ -349,7 +349,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
                   </div>
 
                   {/* Footer Action */}
-                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-end text-xs text-slate-400">
+                  <div className="pt-2 border-t border-line-soft flex items-center justify-end text-xs text-muted">
                     <button
                       type="button"
                       className="text-xs font-semibold text-emerald-400 group-hover:text-emerald-300 flex items-center gap-1 group-hover:translate-x-1 transition-all"
@@ -371,7 +371,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAllLimit(true)}
-                className="py-2 px-4 rounded-xl bg-[#121824] hover:bg-[#151D2C] border border-[#1E293B] text-xs font-bold text-slate-300 hover:text-white transition-colors cursor-pointer"
+                className="py-2 px-4 rounded-xl bg-surface hover:bg-surface-2 border border-line text-xs font-bold text-content hover:text-white transition-colors cursor-pointer"
               >
                 Load all {sortedShifts.length} historical shifts
               </button>
@@ -379,7 +379,7 @@ export const ShiftHistoryManager: React.FC<ShiftHistoryManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAllLimit(false)}
-                className="py-2 px-4 rounded-xl bg-[#121824] hover:bg-[#151D2C] border border-[#1E293B] text-xs font-bold text-slate-400 hover:text-white transition-colors cursor-pointer"
+                className="py-2 px-4 rounded-xl bg-surface hover:bg-surface-2 border border-line text-xs font-bold text-muted hover:text-white transition-colors cursor-pointer"
               >
                 Show past 15 shifts only
               </button>

@@ -149,16 +149,16 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
       )}
 
       {/* Staff Management - Subtle Header */}
-      <div className="p-4 rounded-2xl bg-[#121824] border border-[#1E293B] shadow-sm">
+      <div className="p-4 rounded-2xl bg-surface border border-line shadow-sm">
         <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
+          <div className="flex items-center gap-2 text-xs font-bold text-content">
             <Users className="w-4 h-4 text-emerald-400" />
             <span>Staff Attendants</span>
           </div>
 
           <button
             onClick={handleOpenAdd}
-            className="min-h-[42px] py-2 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+            className="min-h-[42px] py-2 px-3.5 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add Attendant</span>
@@ -166,13 +166,13 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
         </div>
 
         {/* Staff Table */}
-        <div className="mt-3 overflow-hidden border border-slate-800/60 rounded-xl bg-[#0E1420]">
+        <div className="mt-3 overflow-hidden border border-line-soft rounded-xl bg-ink-soft">
           <table className="w-full text-xs text-left">
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-line-soft">
               {/* Owner Row at Top */}
               {ownerUser && (
-                <tr className="bg-slate-900/40">
-                  <td className="p-3 font-medium text-slate-200">
+                <tr className="bg-ink-soft">
+                  <td className="p-3 font-medium text-content">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
                         <div className="text-sm font-semibold text-white">{ownerUser.name}</div>
@@ -180,7 +180,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
                           Owner
                         </span>
                       </div>
-                      <div className="font-mono text-xs text-slate-300">
+                      <div className="font-mono text-xs text-content">
                         {ownerUser.plainPassword || '••••'}
                       </div>
                     </div>
@@ -192,17 +192,17 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
               {/* Attendants List */}
               {attendants.length === 0 ? (
                 <tr>
-                  <td colSpan={2} className="p-8 text-center text-slate-500 italic text-[11px]">
+                  <td colSpan={2} className="p-8 text-center text-faint italic text-[11px]">
                     No attendants registered yet.
                   </td>
                 </tr>
               ) : (
                 attendants.map((user) => (
-                  <tr key={user.id} className="hover:bg-slate-900/30 transition-colors">
-                    <td className="p-3 font-medium text-slate-200">
+                  <tr key={user.id} className="hover:bg-ink-soft transition-colors">
+                    <td className="p-3 font-medium text-content">
                       <div className="flex items-center justify-between gap-2">
                         <div className="text-sm font-semibold">{user.name}</div>
-                        <div className="font-mono text-xs text-slate-300">
+                        <div className="font-mono text-xs text-content">
                           {user.plainPassword || '••••'}
                         </div>
                       </div>
@@ -211,7 +211,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
                       <div className="inline-flex items-center gap-1">
                         <button
                           onClick={() => handleStartEdit(user)}
-                          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-muted hover:text-white rounded-xl hover:bg-surface-2 transition-colors cursor-pointer"
                           title="Edit"
                           aria-label={`Edit ${user.name}`}
                         >
@@ -219,7 +219,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
                         </button>
                         <button
                           onClick={() => handleDeleteUser(user)}
-                          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-red-400 rounded-xl hover:bg-red-950/30 transition-colors cursor-pointer"
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-muted hover:text-red-400 rounded-xl hover:bg-red-950/30 transition-colors cursor-pointer"
                           title="Remove"
                           aria-label={`Remove ${user.name}`}
                         >
@@ -238,8 +238,8 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
       {/* Add Staff Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div className="bg-surface border border-line rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-3 border-b border-line">
               <div className="flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-emerald-400" />
                 <h3 className="text-sm font-bold text-white">Create Staff Account</h3>
@@ -247,7 +247,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-muted hover:text-white hover:bg-surface-2 cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
@@ -263,43 +263,43 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
 
             <form onSubmit={handleAddSubmit} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Full Name</label>
+                <label className="block text-content font-semibold mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Username (Login ID)</label>
+                <label className="block text-content font-semibold mb-1">Username (Login ID)</label>
                 <input
                   type="text"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-brand"
                 />
-                <span className="text-[10px] text-slate-500">Lowercase letters and numbers only</span>
+                <span className="text-[10px] text-faint">Lowercase letters and numbers only</span>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Password</label>
+                <label className="block text-content font-semibold mb-1">Password</label>
                 <input
                   type="text"
                   required
                   value={pinCode}
                   onChange={(e) => setPinCode(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs tracking-wide shadow-lg shadow-emerald-950/40 cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs tracking-wide shadow-lg shadow-emerald-950/40 cursor-pointer"
                 >
                   Create Staff Account
                 </button>
@@ -312,13 +312,13 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
       {/* Edit Staff Modal */}
       {editingUser && (
         <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div className="bg-surface border border-line rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-3 border-b border-line">
               <h3 className="text-sm font-bold text-white">Edit Staff Credentials</h3>
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-muted hover:text-white hover:bg-surface-2 cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
@@ -334,31 +334,31 @@ export const StaffManager: React.FC<StaffManagerProps> = ({ currentUser }) => {
 
             <form onSubmit={handleEditSubmit} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Full Name</label>
+                <label className="block text-content font-semibold mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Password</label>
+                <label className="block text-content font-semibold mb-1">Password</label>
                 <input
                   type="text"
                   required
                   value={editPin}
                   onChange={(e) => setEditPin(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs tracking-wide shadow-lg shadow-emerald-950/40 cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs tracking-wide shadow-lg shadow-emerald-950/40 cursor-pointer"
                 >
                   Save Changes
                 </button>

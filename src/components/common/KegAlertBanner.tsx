@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { store } from '../../services/store';
 import { User } from '../../types';
+import { formatKegWeight } from '../../utils/keg';
+import { AddKegModal } from './AddKegModal';
 import { AlertTriangle, Plus, RefreshCw, Scale, Check, X } from 'lucide-react';
 
 interface KegAlertBannerProps {
@@ -10,6 +12,7 @@ interface KegAlertBannerProps {
 
 export const KegAlertBanner: React.FC<KegAlertBannerProps> = ({ currentUser, tick }) => {
   const [weighingProductId, setWeighingProductId] = useState<string | null>(null);
+  const [addKegProductId, setAddKegProductId] = useState<string | null>(null);
   const [weightInput, setWeightInput] = useState<string>('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -25,26 +28,13 @@ export const KegAlertBanner: React.FC<KegAlertBannerProps> = ({ currentUser, tic
     setTimeout(() => setFeedback(null), 2600);
   };
 
-  const handleAddTank = (productId: string, productName: string) => {
+  const handleSwitchTank = (productId: string, productName: string) => {
     try {
-      const res = store.addKegPendingTank({
-        productId,
-        count: 1,
-        actorName: currentUser.name,
-      });
-      flash(`${productName}: Pending ${res.pendingTanks}`);
-    } catch (err: any) {
-      flash(err?.message || 'Error');
-    }
-  };
-
-  const handleSwitchTank = (productId: string, productName: string, fullKg: number) => {
-    try {
-      store.switchKegTank({
+      const res = store.switchKegTank({
         productId,
         actorName: currentUser.name,
       });
-      flash(`${productName}: ${fullKg}kg Active`);
+      flash(`${productName}: ${formatKegWeight(res.activeTankGrossKg)}kg Active`);
     } catch (err: any) {
       flash(err?.message || 'Error');
     }
@@ -83,14 +73,14 @@ export const KegAlertBanner: React.FC<KegAlertBannerProps> = ({ currentUser, tic
         return (
           <div
             key={k.product.id}
-            className={`rounded-2xl border p-3 sm:px-4 flex flex-col gap-2.5 ${
+            className={`rounded-[var(--radius-card)] border p-3 sm:px-4 flex flex-col gap-2.5 ${
               isEmpty
                 ? hasPending
-                  ? 'bg-amber-950/35 border-amber-500/60'
-                  : 'bg-rose-950/40 border-rose-500/60'
+                  ? 'bg-warn-tint border-warn-line'
+                  : 'bg-danger-tint border-danger-line'
                 : hasPending
-                ? 'bg-emerald-950/25 border-emerald-500/40'
-                : 'bg-amber-950/30 border-amber-500/45'
+                ? 'bg-success-tint border-success-line'
+                : 'bg-warn-tint border-warn-line'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -99,28 +89,30 @@ export const KegAlertBanner: React.FC<KegAlertBannerProps> = ({ currentUser, tic
                   className={`w-4 h-4 shrink-0 ${
                     isEmpty
                       ? hasPending
-                        ? 'text-amber-400'
-                        : 'text-rose-400'
+                        ? 'text-warn'
+                        : 'text-danger'
                       : hasPending
-                      ? 'text-emerald-400'
-                      : 'text-amber-400'
+                      ? 'text-success'
+                      : 'text-warn'
                   }`}
                 />
                 <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm">
                   <span className="font-bold text-content truncate">{k.product.name}</span>
                   <span
                     className={`font-mono font-bold tabular-nums ${
-                      isEmpty ? 'text-rose-300' : 'text-amber-300'
+                      isEmpty ? 'text-danger' : 'text-warn'
                     }`}
                   >
                     {isEmpty ? `EMPTY (${k.emptyWeightKg}kg)` : `${k.activeTankGrossKg}kg`}
                   </span>
                   <span
                     className={`font-mono text-xs font-semibold tabular-nums ${
-                      hasPending ? 'text-emerald-300' : 'text-muted'
+                      hasPending ? 'text-success' : 'text-muted'
                     }`}
                   >
-                    Pending: {k.pendingTanks}
+                    {hasPending
+                      ? `Queued: ${k.pendingTanks}${k.pendingTankList[0] ? ` (${formatKegWeight(k.pendingTankList[0].fullWeightKg)}kg)` : ''}`
+                      : 'No keg queued'}
                   </span>
                 </div>
               </div>
@@ -142,27 +134,29 @@ export const KegAlertBanner: React.FC<KegAlertBannerProps> = ({ currentUser, tic
 
                 <button
                   type="button"
-                  onClick={() => handleAddTank(k.product.id, k.product.name)}
-                  className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                  onClick={() => setAddKegProductId(k.product.id)}
+                  className={`min-h-[40px] px-3 rounded-[var(--radius-control)] border text-xs font-bold flex items-center gap-1 cursor-pointer ${
                     !hasPending
                       ? isEmpty
-                        ? 'bg-rose-500 hover:bg-rose-400 border-rose-400 text-white'
-                        : 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-ink'
+                        ? 'bg-danger hover:opacity-90 border-danger text-white'
+                        : 'bg-warn hover:opacity-90 border-warn text-ink'
                       : 'bg-surface-2 hover:bg-surface-3 border-line text-content'
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Tank</span>
+                  <span>Add Keg</span>
                 </button>
 
                 {isEmpty && hasPending && (
                   <button
                     type="button"
-                    onClick={() => handleSwitchTank(k.product.id, k.product.name, k.fullWeightKg)}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-brand hover:bg-brand-strong text-ink text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    onClick={() => handleSwitchTank(k.product.id, k.product.name)}
+                    className="min-h-[40px] px-3.5 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Switch Tank</span>
+                    <span>
+                      Switch{k.pendingTankList[0] ? ` (${formatKegWeight(k.pendingTankList[0].fullWeightKg)}kg)` : ''}
+                    </span>
                   </button>
                 )}
               </div>
@@ -184,14 +178,14 @@ export const KegAlertBanner: React.FC<KegAlertBannerProps> = ({ currentUser, tic
                 <button
                   type="button"
                   onClick={() => handleSaveWeight(k.product.id, k.product.name, weightInput)}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-brand hover:bg-brand-strong text-ink text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] px-3.5 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink text-xs font-bold cursor-pointer"
                 >
                   Save
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSaveWeight(k.product.id, k.product.name, String(k.emptyWeightKg))}
-                  className="min-h-[40px] px-3 rounded-xl bg-rose-950/70 hover:bg-rose-900/70 border border-rose-500/50 text-rose-300 text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-[var(--radius-control)] bg-danger-tint hover:opacity-90 border border-danger-line text-danger text-xs font-bold cursor-pointer"
                 >
                   Empty ({k.emptyWeightKg}kg)
                 </button>
@@ -208,6 +202,40 @@ export const KegAlertBanner: React.FC<KegAlertBannerProps> = ({ currentUser, tic
           </div>
         );
       })}
+
+      {addKegProductId && (() => {
+        const target = kegAlerts.find((a) => a.product.id === addKegProductId);
+        if (!target) return null;
+        return (
+          <AddKegModal
+            product={target.product}
+            currentGrossKg={target.activeTankGrossKg}
+            queuedTanks={target.pendingTankList}
+            onClose={() => setAddKegProductId(null)}
+            onAdd={(tank) => {
+              try {
+                const res = store.addKegPendingTank({
+                  productId: target.product.id,
+                  count: 1,
+                  tank,
+                  actorName: currentUser.name,
+                });
+                setAddKegProductId(null);
+                flash(`${target.product.name}: +${formatKegWeight(res.addedTank.fullWeightKg)}kg queued`);
+              } catch (err: any) {
+                flash(err?.message || 'Error');
+              }
+            }}
+            onRemoveQueued={(tankId) => {
+              store.removeKegPendingTank({
+                productId: target.product.id,
+                tankId,
+                actorName: currentUser.name,
+              });
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

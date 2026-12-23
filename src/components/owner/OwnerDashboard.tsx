@@ -7,6 +7,7 @@ import {
   getMakaliUnitPrice,
   decimalToMakali,
   formatMakali,
+  formatMakaliDelta,
 } from '../../utils/makali';
 import {
   Banknote,
@@ -212,30 +213,30 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           {/* Header + Period Toggle */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-content tracking-tight">
-                {currentBiz.name} Pulse
+              <h1 className="text-xl sm:text-2xl font-display font-bold text-content tracking-tight">
+                {currentBiz.name}
               </h1>
-              <p className="text-xs text-muted mt-0.5">
-                {activeShift
-                  ? `Active counter: ${activeShift.workerName} · Live Est. KES ${(liveActiveEstimate?.revenue || 0).toLocaleString()}`
-                  : 'No active counter shift running right now'}
-              </p>
+              {activeShift && (
+                <p className="text-xs text-muted font-mono mt-0.5 tabular-nums">
+                  {activeShift.workerName} · KES {(liveActiveEstimate?.revenue || 0).toLocaleString()}
+                </p>
+              )}
             </div>
 
-            <div className="inline-flex items-center p-1 rounded-xl bg-surface border border-line self-start sm:self-auto">
+            <div className="inline-flex items-center p-1 rounded-[var(--radius-panel)] bg-surface border border-line self-start sm:self-auto">
               {([
                 { days: 1, label: 'Today' },
-                { days: 7, label: '7 Days' },
-                { days: 30, label: '30 Days' },
+                { days: 7, label: '7d' },
+                { days: 30, label: '30d' },
               ] as const).map((opt) => (
                 <button
                   key={opt.days}
                   type="button"
                   onClick={() => setPeriodDays(opt.days)}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[36px] px-3.5 rounded-[var(--radius-control)] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     periodDays === opt.days
-                      ? 'bg-brand-tint text-brand-strong border border-brand-line'
-                      : 'text-muted hover:text-content border border-transparent'
+                      ? 'bg-brand text-brand-ink'
+                      : 'text-muted hover:text-content'
                   }`}
                 >
                   {opt.label}
@@ -255,23 +256,23 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               >
                 <X className="w-4 h-4" />
               </button>
-              <h2 className="text-base font-bold text-content">Bar Setup Checklist</h2>
+              <h2 className="text-base font-display font-bold text-content">Setup</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setActiveTab('stock')}
-                  className="min-h-[46px] px-4 rounded-xl bg-brand hover:bg-brand-strong text-ink font-bold text-xs flex items-center justify-between cursor-pointer"
+                  className="min-h-[46px] px-4 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs flex items-center justify-between cursor-pointer"
                 >
-                  <span>1. Add Bar Drinks & Costs</span>
+                  <span>1. Add Drinks</span>
                   {products.length > 0 && <CheckCircle2 className="w-4 h-4" />}
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('staff')}
-                  className="min-h-[46px] px-4 rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content font-bold text-xs flex items-center justify-between cursor-pointer"
+                  className="min-h-[46px] px-4 rounded-[var(--radius-control)] bg-surface-2 hover:bg-surface-3 border border-line text-content font-bold text-xs flex items-center justify-between cursor-pointer"
                 >
-                  <span>2. Register Attendants</span>
-                  {registeredWorkers.length > 0 && <CheckCircle2 className="w-4 h-4 text-brand-strong" />}
+                  <span>2. Add Staff</span>
+                  {registeredWorkers.length > 0 && <CheckCircle2 className="w-4 h-4 text-success" />}
                 </button>
               </div>
             </div>
@@ -279,32 +280,32 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
           {/* 4-KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-            {/* KPI 1: Revenue */}
-            <div className="bg-surface border border-line rounded-2xl p-3.5 sm:p-4 space-y-1 min-w-0">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-muted truncate">
-                Sales Revenue
+            {/* KPI 1: Sales */}
+            <div className="bg-surface border border-line rounded-[var(--radius-card)] p-3.5 sm:p-4 space-y-1 min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted truncate">
+                Sales
               </div>
               <div className="text-base sm:text-xl lg:text-2xl font-mono font-bold text-content tabular-nums truncate">
                 KES {pulseMetrics.totalRevenue.toLocaleString()}
               </div>
-              <div className="text-[11px] sm:text-xs text-muted truncate">
-                {pulseMetrics.shiftCount} shift(s) · {periodDays === 1 ? '24h' : `${periodDays}d`}
+              <div className="text-[11px] sm:text-xs text-muted font-mono truncate">
+                {pulseMetrics.shiftCount} shifts
               </div>
             </div>
 
-            {/* KPI 2: Net Profit & Margin */}
-            <div className="bg-surface border border-line rounded-2xl p-3.5 sm:p-4 space-y-1 min-w-0">
+            {/* KPI 2: Profit */}
+            <div className="bg-surface border border-line rounded-[var(--radius-card)] p-3.5 sm:p-4 space-y-1 min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted truncate">
-                  Est. Profit
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted truncate">
+                  Profit
                 </span>
                 {pulseMetrics.totalRevenue > 0 && (
-                  <span className="text-[11px] font-mono font-bold text-brand-strong tabular-nums shrink-0">
+                  <span className="text-[11px] font-mono font-bold text-success tabular-nums shrink-0">
                     {pulseMetrics.marginPct}%
                   </span>
                 )}
               </div>
-              <div className="text-base sm:text-xl lg:text-2xl font-mono font-bold text-brand-strong tabular-nums truncate">
+              <div className="text-base sm:text-xl lg:text-2xl font-mono font-bold text-success tabular-nums truncate">
                 KES {pulseMetrics.estNetProfit.toLocaleString()}
               </div>
               {pulseMetrics.costedShare < 0.8 ? (
@@ -313,17 +314,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   onClick={() => setActiveTab('stock')}
                   className="text-[11px] sm:text-xs font-semibold text-warn hover:underline cursor-pointer text-left leading-tight"
                 >
-                  Add wholesale costs →
+                  Add costs →
                 </button>
               ) : (
-                <div className="text-[11px] sm:text-xs text-muted truncate">After cost & expenses</div>
+                <div className="text-[11px] sm:text-xs text-muted truncate">Net</div>
               )}
             </div>
 
-            {/* KPI 3: Instant Cash & M-Pesa Shortage Detector */}
-            <div className="bg-surface border border-line rounded-2xl p-3.5 sm:p-4 space-y-1 min-w-0">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-muted truncate">
-                Drawer Variance
+            {/* KPI 3: Variance */}
+            <div className="bg-surface border border-line rounded-[var(--radius-card)] p-3.5 sm:p-4 space-y-1 min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted truncate">
+                Variance
               </div>
               <div
                 className={`text-base sm:text-xl lg:text-2xl font-mono font-bold tabular-nums truncate ${
@@ -331,7 +332,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     ? 'text-danger'
                     : pulseMetrics.netVariance > 0
                     ? 'text-warn'
-                    : 'text-brand-strong'
+                    : 'text-success'
                 }`}
               >
                 {pulseMetrics.netVariance === 0
@@ -340,34 +341,34 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   ? `-KES ${Math.abs(pulseMetrics.netVariance).toLocaleString()}`
                   : `+KES ${pulseMetrics.netVariance.toLocaleString()}`}
               </div>
-              <div className="text-[11px] sm:text-xs text-muted truncate">
+              <div className="text-[11px] sm:text-xs text-muted font-mono truncate">
                 {pulseMetrics.shortageCount > 0
-                  ? `${pulseMetrics.shortageCount} short · -KES ${pulseMetrics.shortageTotal.toLocaleString()}`
-                  : 'All closed reconciled'}
+                  ? `${pulseMetrics.shortageCount} short`
+                  : 'OK'}
               </div>
             </div>
 
-            {/* KPI 4: Active Shift & Alerts */}
-            <div className="bg-surface border border-line rounded-2xl p-3.5 sm:p-4 space-y-1 min-w-0">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-muted truncate">
-                Counter & Alerts
+            {/* KPI 4: Counter */}
+            <div className="bg-surface border border-line rounded-[var(--radius-card)] p-3.5 sm:p-4 space-y-1 min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted truncate">
+                Counter
               </div>
-              <div className="text-base sm:text-xl lg:text-2xl font-mono font-bold text-content tabular-nums truncate">
+              <div className="text-base sm:text-xl lg:text-2xl font-display font-bold text-content truncate">
                 {activeShift ? activeShift.workerName : 'Idle'}
               </div>
-              <div className="text-[11px] sm:text-xs text-muted truncate">
+              <div className="text-[11px] sm:text-xs text-muted font-mono truncate">
                 {pendingDiscrepancies.length > 0 ? (
                   <button
                     type="button"
                     onClick={() => setActiveTab('discrepancies')}
-                    className="text-danger font-semibold hover:underline cursor-pointer"
+                    className="text-danger font-semibold hover:underline cursor-pointer font-sans"
                   >
-                    {pendingDiscrepancies.length} open alert(s) →
+                    {pendingDiscrepancies.length} alerts →
                   </button>
                 ) : activeShift ? (
-                  `${liveActiveEstimate?.countedCount || 0}/${liveActiveEstimate?.totalProducts || products.length} counted`
+                  `${liveActiveEstimate?.countedCount || 0}/${liveActiveEstimate?.totalProducts || products.length}`
                 ) : (
-                  '0 pending alerts'
+                  '0 alerts'
                 )}
               </div>
             </div>
@@ -375,10 +376,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
           {/* Active Shift Restocks & Expenses Feed */}
           {(activeAdditions.length > 0 || activeExpenses.length > 0) && (
-            <div className="bg-surface border border-line rounded-2xl overflow-hidden">
+            <div className="bg-surface border border-line rounded-[var(--radius-card)] overflow-hidden">
               <div className="px-4 py-3 border-b border-line-soft flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  Live Active Shift Feed
+                <span className="text-xs font-bold uppercase tracking-wider text-muted">
+                  Activity
                 </span>
                 {hasUnreadActivity && (
                   <button
@@ -389,12 +390,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     }}
                     className="text-xs font-semibold text-info hover:underline cursor-pointer"
                   >
-                    Mark All Read
+                    Clear
                   </button>
                 )}
               </div>
               <div className="divide-y divide-line-soft">
-                {activeAdditions.map((a) => (
+                {activeAdditions.map((a) => {
+                  const aProd = products.find((p) => p.id === a.productId);
+                  const aLabel = isUnitPlusCashProduct(aProd)
+                    ? formatMakaliDelta(a.quantity, getMakaliUnitPrice(aProd), a.units, a.valueRemainder, aProd)
+                    : a.quantity >= 0
+                    ? `+${a.quantity}`
+                    : `${a.quantity}`;
+                  return (
                   <div
                     key={a.id}
                     onClick={() => store.markStockAdditionRead(a.id)}
@@ -404,7 +412,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       <PackagePlus className={`w-4 h-4 shrink-0 ${!a.isReadByOwner ? 'text-info' : 'text-muted'}`} />
                       <div className="min-w-0">
                         <div className="font-semibold text-content truncate">
-                          {a.quantity >= 0 ? `+${a.quantity}` : a.quantity} {a.productName}
+                          {aLabel} {a.productName}
                         </div>
                         <div className="text-[11px] text-muted truncate">
                           {a.workerName} · {a.reason || 'Stock adjustment'}
@@ -415,7 +423,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       <span className="text-[11px] font-semibold text-info shrink-0">New</span>
                     )}
                   </div>
-                ))}
+                  );
+                })}
 
                 {activeExpenses.map((e) => (
                   <div
@@ -445,18 +454,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
           {/* Immediate Shortage & Discrepancy Radar */}
           {pendingDiscrepancies.length > 0 && (
-            <div className="bg-surface border border-danger-line rounded-2xl overflow-hidden">
+            <div className="bg-surface border border-danger-line rounded-[var(--radius-card)] overflow-hidden">
               <div className="px-4 py-3 border-b border-line-soft flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-danger">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-danger">
                   <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Unresolved Shortages ({pendingDiscrepancies.length})</span>
+                  <span>Shortages ({pendingDiscrepancies.length})</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveTab('discrepancies')}
                   className="text-xs font-semibold text-content hover:text-brand-strong cursor-pointer"
                 >
-                  View All →
+                  All →
                 </button>
               </div>
               <div className="divide-y divide-line-soft">
@@ -465,7 +474,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     <div className="min-w-0 flex-1 basis-48">
                       <div className="text-sm font-semibold text-content truncate">{d.itemName}</div>
                       <div className="text-xs text-muted font-mono tabular-nums leading-relaxed">
-                        {d.responsibleWorkerName || d.workerName} · Exp {d.expected} · Act {d.actual} ·{' '}
+                        {d.responsibleWorkerName || d.workerName} · {d.expected} vs {d.actual} ·{' '}
                         <span className="text-danger font-bold">
                           KES {d.monetaryValue.toLocaleString()}
                         </span>
@@ -474,9 +483,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedDiscrepancy(d)}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-danger-tint border border-danger-line text-xs font-semibold text-content hover:opacity-90 cursor-pointer shrink-0 ml-auto"
+                      className="min-h-[40px] px-3.5 rounded-[var(--radius-control)] bg-danger-tint border border-danger-line text-xs font-semibold text-content hover:opacity-90 cursor-pointer shrink-0 ml-auto"
                     >
-                      Investigate
+                      Fix
                     </button>
                   </div>
                 ))}
@@ -484,23 +493,23 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             </div>
           )}
 
-          {/* 2-Column Split: Fastest Moving Drinks & Low-Stock Reorder Watchlist */}
+          {/* 2-Column Split: Top Drinks & Low Stock */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Fastest Moving Drinks */}
-            <div className="bg-surface border border-line rounded-2xl overflow-hidden">
+            {/* Top Drinks */}
+            <div className="bg-surface border border-line rounded-[var(--radius-card)] overflow-hidden">
               <div className="px-4 py-3 border-b border-line-soft flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-brand-strong" />
-                  <h2 className="text-sm font-bold text-content">Fastest Moving Drinks</h2>
+                  <TrendingUp className="w-4 h-4 text-success" />
+                  <h2 className="text-sm font-display font-bold text-content">Top Drinks</h2>
                 </div>
                 <span className="text-xs text-muted font-mono">
-                  Last {periodDays === 1 ? '24h' : `${periodDays}d`}
+                  {periodDays === 1 ? '24h' : `${periodDays}d`}
                 </span>
               </div>
 
               {topMovers.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted">
-                  Sales leaderboard fills automatically once shifts record sold bottles.
+                  No sales yet
                 </div>
               ) : (
                 <div className="divide-y divide-line-soft">
@@ -513,7 +522,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-content truncate">{m.name}</div>
                           <div className="text-[11px] text-muted font-mono tabular-nums">
-                            {m.unitsSold} sold · On shelf {m.stockOnHand}
+                            {m.unitsSold} sold · {m.stockOnHand} left
                           </div>
                         </div>
                       </div>
@@ -523,9 +532,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         </div>
                         <div className="text-[11px] font-mono tabular-nums">
                           {m.hasCost ? (
-                            <span className="text-brand-strong">+KES {m.profit.toLocaleString()} profit</span>
+                            <span className="text-success">+KES {m.profit.toLocaleString()}</span>
                           ) : (
-                            <span className="text-faint">Cost not set</span>
+                            <span className="text-faint">—</span>
                           )}
                         </div>
                       </div>
@@ -535,26 +544,26 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               )}
             </div>
 
-            {/* Low-Stock Reorder Watchlist */}
-            <div className="bg-surface border border-line rounded-2xl overflow-hidden">
+            {/* Low Stock */}
+            <div className="bg-surface border border-line rounded-[var(--radius-card)] overflow-hidden">
               <div className="px-4 py-3 border-b border-line-soft flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-warn" />
-                  <h2 className="text-sm font-bold text-content">Reorder Watchlist</h2>
+                  <h2 className="text-sm font-display font-bold text-content">Low Stock</h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveTab('stock')}
                   className="text-xs font-semibold text-brand-strong hover:underline flex items-center gap-1 cursor-pointer"
                 >
-                  <span>Stock & Costs</span>
+                  <span>Stock</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               {lowStockAlerts.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted">
-                  All drinks are above their reorder threshold.
+                  All OK
                 </div>
               ) : (
                 <div className="divide-y divide-line-soft">
@@ -565,7 +574,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                           {item.product.name}
                         </div>
                         <div className="text-[11px] text-muted font-mono tabular-nums">
-                          Alert threshold ≤ {item.reorderLevel} {item.product.unit.toLowerCase()}
+                          ≤ {item.reorderLevel}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -575,7 +584,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                           }`}
                         >
                           {item.severity === 'OUT'
-                            ? 'OUT (0)'
+                            ? 'OUT'
                             : isUnitPlusCashProduct(item.product)
                             ? (() => {
                                 const price = getMakaliUnitPrice(item.product);
@@ -583,9 +592,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                                   item.unitsOnHand !== undefined || item.valueRemainder !== undefined
                                     ? { units: item.unitsOnHand ?? 0, remainderKes: item.valueRemainder ?? 0 }
                                     : decimalToMakali(item.quantityOnHand, price);
-                                return `${formatMakali(m.units, m.remainderKes, price, item.product)} left`;
+                                return formatMakali(m.units, m.remainderKes, price, item.product);
                               })()
-                            : `${item.quantityOnHand} left`}
+                            : `${item.quantityOnHand}`}
                         </span>
                       </div>
                     </div>
@@ -624,13 +633,13 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   key={st}
                   type="button"
                   onClick={() => setDiscrepancyFilter(st)}
-                  className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+                  className={`min-h-[38px] px-3 rounded-[var(--radius-control)] text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
                     discrepancyFilter === st
-                      ? 'bg-brand-tint border-brand-line text-brand-strong'
+                      ? 'bg-brand text-brand-ink border-brand'
                       : 'bg-ink-soft border-line text-muted hover:text-content'
                   }`}
                 >
-                  {st === 'ALL' ? 'All' : st === 'FLAGGED' ? 'Needs Review' : 'Resolved'}
+                  {st === 'ALL' ? 'All' : st === 'FLAGGED' ? 'Open' : 'Done'}
                 </button>
               ))}
             </div>
@@ -638,7 +647,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
           {filteredDiscrepancies.length === 0 ? (
             <div className="p-10 text-center">
-              <CheckCircle2 className="w-9 h-9 text-brand mx-auto mb-2" />
+              <CheckCircle2 className="w-9 h-9 text-success mx-auto mb-2" />
               <div className="text-sm font-bold text-content">No Alerts</div>
             </div>
           ) : (
@@ -646,7 +655,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               {filteredDiscrepancies.map((d) => (
                 <div
                   key={d.id}
-                  className={`p-4 rounded-2xl border space-y-3 ${
+                  className={`p-4 rounded-[var(--radius-card)] border space-y-3 ${
                     d.status === 'RESOLVED'
                       ? 'bg-ink-soft border-line opacity-80'
                       : 'bg-ink-soft border-danger-line'
@@ -656,13 +665,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     <div>
                       <div className="text-sm font-bold text-content">{d.itemName}</div>
                       <div className="text-[11px] text-muted font-mono mt-0.5">
-                        {new Date(d.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })} · Reported by{' '}
-                        {d.workerName}
+                        {new Date(d.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })} · {d.workerName}
                       </div>
                     </div>
                     <span
                       className={`text-[11px] font-mono font-bold uppercase ${
-                        d.status === 'RESOLVED' ? 'text-brand-strong' : 'text-danger'
+                        d.status === 'RESOLVED' ? 'text-success' : 'text-danger'
                       }`}
                     >
                       {d.status}
@@ -671,16 +679,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
                   <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
                     <div>
-                      <div className="text-[11px] text-muted font-sans">Expected</div>
+                      <div className="text-[11px] text-muted font-sans">Exp</div>
                       <div className="font-bold text-content">{d.expected}</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-muted font-sans">Actual</div>
+                      <div className="text-[11px] text-muted font-sans">Act</div>
                       <div className="font-bold text-content">{d.actual}</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-muted font-sans">Variance</div>
-                      <div className={`font-bold ${d.variance > 0 ? 'text-brand-strong' : 'text-danger'}`}>
+                      <div className="text-[11px] text-muted font-sans">Diff</div>
+                      <div className={`font-bold ${d.variance > 0 ? 'text-success' : 'text-danger'}`}>
                         {d.variance > 0 ? `+${d.variance}` : d.variance} (KES {d.monetaryValue.toLocaleString()})
                       </div>
                     </div>
@@ -688,7 +696,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
                   {d.responsibleWorkerName && (
                     <div className="text-xs text-muted">
-                      Accountable: <strong className="text-content">{d.responsibleWorkerName}</strong>
+                      <strong className="text-content">{d.responsibleWorkerName}</strong>
                     </div>
                   )}
 
@@ -699,10 +707,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedDiscrepancy(d)}
-                    className="w-full min-h-[40px] rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full min-h-[40px] rounded-[var(--radius-control)] bg-surface-2 hover:bg-surface-3 border border-line text-content font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
-                    <span>{d.status === 'RESOLVED' ? 'Edit Note' : 'Investigate & Resolve'}</span>
+                    <span>{d.status === 'RESOLVED' ? 'Edit' : 'Fix'}</span>
                   </button>
                 </div>
               ))}

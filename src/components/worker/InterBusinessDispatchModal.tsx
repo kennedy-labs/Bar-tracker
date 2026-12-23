@@ -97,10 +97,10 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
 
  return (
  <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
- <div className="bg-[#121824] border-t sm:border border-[#1E293B] rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 max-w-lg w-full max-h-[92dvh] overflow-y-auto shadow-2xl space-y-5 sm:my-6 pb-safe">
+ <div className="bg-surface border-t sm:border border-line rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 max-w-lg w-full max-h-[92dvh] overflow-y-auto shadow-2xl space-y-5 sm:my-6 pb-safe">
  <div className="w-10 h-1 rounded-full bg-slate-700 mx-auto -mt-1 sm:hidden" />
  {/* Header */}
- <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+ <div className="flex items-center justify-between pb-3 border-b border-line">
  <div className="flex items-center gap-3 min-w-0">
  <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
  <Truck className="w-5 h-5" />
@@ -113,7 +113,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  </div>
  <button
  onClick={onClose}
- className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer shrink-0"
+ className="min-w-[44px] min-h-[44px] flex items-center justify-center text-muted hover:text-white rounded-xl hover:bg-surface-2 cursor-pointer shrink-0"
  aria-label="Close"
  >
  <X className="w-5 h-5" />
@@ -130,7 +130,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  <form onSubmit={handleSubmit} className="space-y-4 text-xs">
  {/* 1. Destination Bar Selector */}
  <div>
- <label className="block text-slate-300 font-semibold uppercase tracking-wider mb-1.5 text-[11px]">
+ <label className="block text-content font-semibold uppercase tracking-wider mb-1.5 text-[11px]">
  Recipient Partner Bar
  </label>
 
@@ -141,7 +141,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  setSelectedPartnerId(e.target.value);
  setCustomConnectCode('');
  }}
- className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2.5 text-white font-medium focus:outline-none focus:border-emerald-500 text-sm"
+ className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2.5 text-white font-medium focus:outline-none focus:border-brand text-sm"
  >
  {partners.map((p) => (
  <option key={p.partnerBusinessId} value={p.partnerBusinessId}>
@@ -151,7 +151,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  </select>
  ) : (
  <div className="space-y-2">
- <p className="text-slate-400 text-[11px]">
+ <p className="text-muted text-[11px]">
  Partner code or phone
  </p>
  <input
@@ -159,7 +159,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  required
  value={customConnectCode}
  onChange={(e) => setCustomConnectCode(e.target.value)}
- className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+ className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-brand"
  />
  </div>
  )}
@@ -167,13 +167,13 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
 
  {/* 2. Select Drink (Single-Column A to Z) */}
  <div>
- <label className="block text-slate-300 font-semibold uppercase tracking-wider mb-1.5 text-[11px]">
+ <label className="block text-content font-semibold uppercase tracking-wider mb-1.5 text-[11px]">
  Select Drink to Dispatch
  </label>
  <select
  value={selectedProductId}
  onChange={(e) => setSelectedProductId(e.target.value)}
- className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2.5 text-white font-medium focus:outline-none focus:border-emerald-500 text-sm"
+ className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2.5 text-white font-medium focus:outline-none focus:border-brand text-sm"
  >
  {[...products].sort((a, b) => a.name.localeCompare(b.name)).map((prod) => {
  const stock = inventory.find((i) => i.productId === prod.id)?.quantityOnHand || 0;
@@ -187,10 +187,10 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  </div>
 
  {/* 3. Quantity to Transfer */}
- <div className="bg-[#0E1420] border border-slate-800 rounded-2xl p-4 space-y-2">
+ <div className="bg-ink-soft border border-line rounded-2xl p-4 space-y-2">
  <div className="flex items-center justify-between">
- <span className="font-semibold text-slate-300">Quantity to Transfer</span>
- <span className="text-[11px] text-slate-400 font-mono">
+ <span className="font-semibold text-content">Quantity to Transfer</span>
+ <span className="text-[11px] text-muted font-mono">
  Available: <strong className="text-emerald-400">{availableStock}</strong> {selectedProduct.unit.toLowerCase()}s
  </span>
  </div>
@@ -199,7 +199,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  <button
  type="button"
  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
- className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center font-bold text-base cursor-pointer shrink-0"
+ className="w-11 h-11 rounded-xl bg-surface-2 hover:bg-surface-3 text-white flex items-center justify-center font-bold text-base cursor-pointer shrink-0"
  >
  <Minus className="w-4 h-4" />
  </button>
@@ -212,13 +212,13 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  max={availableStock}
  value={quantity}
  onChange={(e) => setQuantity(Math.max(0.5, parseFloat(e.target.value) || 0.5))}
- className="flex-1 min-h-[44px] bg-[#151D2C] border border-slate-700 rounded-xl py-2 text-center text-lg font-mono font-bold text-white focus:outline-none focus:border-amber-500"
+ className="flex-1 min-h-[44px] bg-surface-2 border border-line-strong rounded-xl py-2 text-center text-lg font-mono font-bold text-white focus:outline-none focus:border-amber-500"
  />
 
  <button
  type="button"
  onClick={() => setQuantity((q) => Math.min(availableStock, q + 1))}
- className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center font-bold text-base cursor-pointer shrink-0"
+ className="w-11 h-11 rounded-xl bg-surface-2 hover:bg-surface-3 text-white flex items-center justify-center font-bold text-base cursor-pointer shrink-0"
  >
  <Plus className="w-4 h-4" />
  </button>
@@ -226,13 +226,13 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
 
  {/* Quick pack / crate helper presets */}
  <div className="flex flex-wrap items-center gap-1.5 pt-1">
- <span className="text-[10px] text-slate-500 font-mono">Quick:</span>
+ <span className="text-[10px] text-faint font-mono">Quick:</span>
  {[6, 12, 24, 48].map((amt) => (
  <button
  key={amt}
  type="button"
  onClick={() => setQuantity(Math.min(availableStock, amt))}
- className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs cursor-pointer"
+ className="min-h-[36px] px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 text-content font-mono text-xs cursor-pointer"
  >
  {amt}x ({amt === 24 ? '1 Crate' : amt === 48 ? '2 Crates' : `${amt} bottles`})
  </button>
@@ -242,7 +242,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
 
  {/* 4. Transfer Valuation Breakdown */}
  <div className="p-3.5 rounded-2xl bg-amber-950/20 border border-amber-800/40 space-y-1.5 font-mono">
-   <div className="flex items-center justify-between text-slate-300 text-xs">
+   <div className="flex items-center justify-between text-content text-xs">
      <span>Selling Price:</span>
      <span>KES {selectedProduct.sellingPrice.toLocaleString()}</span>
    </div>
@@ -254,14 +254,14 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
 
  {/* 5. Optional Note */}
  <div>
- <label className="block text-slate-400 text-[11px] mb-1">
+ <label className="block text-muted text-[11px] mb-1">
  Note
  </label>
  <input
  type="text"
  value={notes}
  onChange={(e) => setNotes(e.target.value)}
- className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-slate-500"
+ className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-slate-500"
  />
  </div>
 
@@ -270,7 +270,7 @@ export const InterBusinessDispatchModal: React.FC<InterBusinessDispatchModalProp
  <button
  type="submit"
  disabled={quantity > availableStock || availableStock <= 0}
- className="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 text-slate-950 disabled:text-slate-500 font-bold text-sm tracking-wide shadow-lg shadow-amber-950/40 flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+ className="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:bg-surface-2 text-slate-950 disabled:text-faint font-bold text-sm tracking-wide shadow-lg shadow-amber-950/40 flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
  >
  <span>Dispatch Stock Transfer</span>
  <ArrowRight className="w-4 h-4" />

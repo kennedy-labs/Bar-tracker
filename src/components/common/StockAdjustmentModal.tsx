@@ -113,9 +113,9 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#121824] border border-[#1E293B] rounded-3xl p-4 sm:p-6 shadow-2xl">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-surface border border-line rounded-3xl p-4 sm:p-6 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-3 border-b border-line">
           <div>
             <div className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -128,7 +128,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-muted hover:text-white rounded-xl hover:bg-surface-2 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -136,10 +136,10 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
 
         {/* Count Input Display */}
         {isMakali ? (
-          <div className="mt-4 p-4 rounded-2xl bg-[#0B0F17] border border-slate-800/80 space-y-3">
+          <div className="mt-4 p-4 rounded-2xl bg-ink-soft border border-line-soft space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-mono uppercase text-slate-400 mb-1">
+                <label className="block text-[11px] font-mono uppercase text-muted mb-1">
                   {isMuratinaProduct(product)
                     ? volLabel ? `Full Containers (${volLabel})` : 'Full Containers'
                     : 'Full Units'}
@@ -151,12 +151,12 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
                   inputMode="numeric"
                   value={targetUnitsStr}
                   onChange={(e) => setTargetUnitsStr(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-2xl px-3 py-2.5 text-2xl font-black font-mono text-white text-center focus:outline-none focus:border-emerald-500 shadow-inner"
+                  className="w-full bg-ink-soft border border-line-strong rounded-2xl px-3 py-2.5 text-2xl font-black font-mono text-white text-center focus:outline-none focus:border-brand shadow-inner"
                   autoFocus
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-mono uppercase text-slate-400 mb-1">
+                <label className="block text-[11px] font-mono uppercase text-muted mb-1">
                   Extra Value (sh)
                 </label>
                 <input
@@ -166,7 +166,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
                   inputMode="numeric"
                   value={targetRemStr}
                   onChange={(e) => setTargetRemStr(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-2xl px-3 py-2.5 text-2xl font-black font-mono text-white text-center focus:outline-none focus:border-emerald-500 shadow-inner"
+                  className="w-full bg-ink-soft border border-line-strong rounded-2xl px-3 py-2.5 text-2xl font-black font-mono text-white text-center focus:outline-none focus:border-brand shadow-inner"
                 />
               </div>
             </div>
@@ -175,14 +175,14 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             </div>
           </div>
         ) : (
-          <div className="mt-4 flex flex-col items-center justify-center p-4 rounded-2xl bg-[#0B0F17] border border-slate-800/80">
+          <div className="mt-4 flex flex-col items-center justify-center p-4 rounded-2xl bg-ink-soft border border-line-soft">
             <input
               type="number"
               min="0"
               step="any"
               value={targetStockStr}
               onChange={(e) => setTargetStockStr(e.target.value)}
-              className="w-36 bg-slate-900 border border-slate-700 rounded-2xl px-4 py-2.5 text-3xl font-black font-mono text-white text-center focus:outline-none focus:border-emerald-500 shadow-inner"
+              className="w-36 bg-ink-soft border border-line-strong rounded-2xl px-4 py-2.5 text-3xl font-black font-mono text-white text-center focus:outline-none focus:border-brand shadow-inner"
               autoFocus
             />
           </div>
@@ -208,7 +208,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
                   : `${delta > 0 ? `+${delta}` : delta} ${product.unit.toLowerCase()}`}
               </strong>
             </span>
-            <span className="font-mono text-[11px] text-slate-400">
+            <span className="font-mono text-[11px] text-muted">
               KES {valueDeltaKes.toLocaleString()}
             </span>
           </div>
@@ -216,7 +216,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
 
         {/* Why? Selector with good spacing and comfortable touch targets */}
         <div className="mt-4 space-y-2.5">
-          <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
+          <label className="block text-xs font-bold text-content uppercase tracking-wider">
             Why?
           </label>
 
@@ -226,7 +226,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             className={`p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer ${
               mode === 'REAL_RESTOCK'
                 ? 'bg-emerald-950/40 border-emerald-500 shadow-md ring-1 ring-emerald-500/30'
-                : 'bg-[#0B0F17] border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/40'
+                : 'bg-ink-soft border-line-soft hover:border-line-strong hover:bg-ink-soft'
             }`}
           >
             <div className="flex items-center justify-between gap-3">
@@ -256,7 +256,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             className={`p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer ${
               mode === 'CLERICAL_CORRECTION'
                 ? 'bg-sky-950/40 border-sky-500 shadow-md ring-1 ring-sky-500/30'
-                : 'bg-[#0B0F17] border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/40'
+                : 'bg-ink-soft border-line-soft hover:border-line-strong hover:bg-ink-soft'
             }`}
           >
             <div className="flex items-center justify-between gap-3">
@@ -286,7 +286,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             className={`p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer ${
               mode === 'SHRINKAGE_VARIANCE'
                 ? 'bg-rose-950/40 border-rose-500 shadow-md ring-1 ring-rose-500/30'
-                : 'bg-[#0B0F17] border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/40'
+                : 'bg-ink-soft border-line-soft hover:border-line-strong hover:bg-ink-soft'
             }`}
           >
             <div className="flex items-center justify-between gap-3">
@@ -312,11 +312,11 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="mt-6 flex items-center justify-end gap-3 pt-3.5 border-t border-slate-800">
+        <div className="mt-6 flex items-center justify-end gap-3 pt-3.5 border-t border-line">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 text-xs font-bold text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer transition-colors"
+            className="px-4 py-2.5 text-xs font-bold text-muted hover:text-white rounded-xl hover:bg-surface-2 cursor-pointer transition-colors"
           >
             Cancel
           </button>
@@ -324,7 +324,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             type="button"
             disabled={isSubmitting}
             onClick={handleConfirm}
-            className="px-5 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow-lg shadow-emerald-500/20 active:scale-[0.98]"
+            className="px-5 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 bg-brand hover:bg-brand-strong text-brand-ink font-black shadow-lg shadow-emerald-500/20 active:scale-[0.98]"
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>Save New Count</span>

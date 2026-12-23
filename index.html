@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0D1117" />
+    <meta name="theme-color" content="#0E0E0F" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="application-name" content="BarTrack" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -30,22 +30,19 @@
           var root = document.getElementById('root');
           if (!root) return;
           root.innerHTML = '' +
-            '<div style="min-height: 100vh; background-color: #0A0D14; color: #F1F5F9; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; font-family: system-ui, -apple-system, sans-serif; text-align: center;">' +
-              '<div style="max-width: 400px; width: 100%; background: #141A26; border: 1px solid #232C3F; border-radius: 20px; padding: 28px 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.6);">' +
-                '<div style="width: 48px; height: 48px; border-radius: 14px; background: rgba(244, 63, 94, 0.12); border: 1px solid rgba(244, 63, 94, 0.3); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px auto; color: #fb7185; font-size: 20px; font-weight: 800;">' +
+            '<div style="min-height: 100vh; background-color: #0E0E0F; color: #F4F4F5; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; font-family: system-ui, -apple-system, sans-serif; text-align: center;">' +
+              '<div style="max-width: 380px; width: 100%; background: #1A1B1E; border: 1px solid #2A2D34; border-radius: 14px; padding: 24px; box-shadow: 0 16px 36px rgba(0,0,0,0.55);">' +
+                '<div style="width: 44px; height: 44px; border-radius: 12px; background: #2C0F16; border: 1px solid #7F1D32; display: flex; align-items: center; justify-content: center; margin: 0 auto 14px auto; color: #F43F5E; font-size: 20px; font-weight: 800;">' +
                   '!' +
                 '</div>' +
-                '<h2 style="font-size: 18px; font-weight: 800; color: #ffffff; margin: 0 0 8px 0; letter-spacing: -0.02em;">System Recovery</h2>' +
-                '<p style="font-size: 13px; color: #94A3B8; margin: 0 0 18px 0; line-height: 1.5;">' +
-                  'The application caught a startup issue. Tap below to reload fresh or clean stored cache.' +
-                '</p>' +
-                (errMsg ? '<div style="font-family: monospace; font-size: 11px; color: #fb7185; background: #1B2333; border: 1px solid #323E58; border-radius: 10px; padding: 10px; margin-bottom: 18px; word-break: break-all; max-height: 80px; overflow-y: auto; text-align: left;">' + String(errMsg) + '</div>' : '') +
-                '<div style="display: flex; flex-direction: column; gap: 10px;">' +
-                  '<button id="__recReloadBtn" style="width: 100%; padding: 12px; background: #10B981; color: #022C22; border: none; border-radius: 12px; font-size: 13px; font-weight: 800; cursor: pointer;">' +
-                    'Reload Application' +
+                '<h2 style="font-size: 17px; font-weight: 700; color: #F4F4F5; margin: 0 0 8px 0; letter-spacing: -0.01em;">Restart Needed</h2>' +
+                (errMsg ? '<div style="font-family: monospace; font-size: 11px; color: #F43F5E; background: #222428; border: 1px solid #3D414B; border-radius: 10px; padding: 10px; margin-bottom: 16px; word-break: break-all; max-height: 80px; overflow-y: auto; text-align: left;">' + String(errMsg) + '</div>' : '') +
+                '<div style="display: flex; flex-direction: column; gap: 8px;">' +
+                  '<button id="__recReloadBtn" style="width: 100%; padding: 12px; background: #F0B429; color: #111112; border: none; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer;">' +
+                    'Reload' +
                   '</button>' +
-                  '<button id="__recResetBtn" style="width: 100%; padding: 12px; background: #1B2333; color: #F1F5F9; border: 1px solid #323E58; border-radius: 12px; font-size: 13px; font-weight: 600; cursor: pointer;">' +
-                    'Clean Cache & Safe Restart' +
+                  '<button id="__recResetBtn" style="width: 100%; padding: 12px; background: #222428; color: #F4F4F5; border: 1px solid #3D414B; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer;">' +
+                    'Clear Cache' +
                   '</button>' +
                 '</div>' +
               '</div>' +
@@ -127,24 +124,24 @@
         setTimeout(function() {
           if (!window.__appMounted) {
             var root = document.getElementById('root');
-            if (root && root.innerText && root.innerText.includes('Loading Bar Operations')) {
-              window.__renderStartupRecovery('Startup took longer than expected.');
+            if (root && root.innerText && root.innerText.includes('Loading')) {
+              window.__renderStartupRecovery('Slow load');
             }
           }
         }, 20000);
       })();
     </script>
   </head>
-  <body style="margin: 0; padding: 0; background-color: #0A0D14; color: #F1F5F9; min-height: 100vh; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased;">
+  <body style="margin: 0; padding: 0; background-color: #0E0E0F; color: #F4F4F5; min-height: 100vh; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased;">
     <div id="root">
-      <div style="min-height: 100vh; background-color: #0A0D14; color: #F1F5F9; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; text-align: center; padding: 20px;">
-        <div style="width: 52px; height: 52px; border-radius: 14px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.3); display: flex; align-items: center; justify-content: center; margin-bottom: 16px;">
-          <svg style="width: 24px; height: 24px; color: #10B981; animation: spin 1.4s linear infinite;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <div style="min-height: 100vh; background-color: #0E0E0F; color: #F4F4F5; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; text-align: center; padding: 20px;">
+        <div style="width: 48px; height: 48px; border-radius: 12px; background: #261F0D; border: 1px solid #6B5014; display: flex; align-items: center; justify-content: center; margin-bottom: 14px;">
+          <svg style="width: 22px; height: 22px; color: #F0B429; animation: spin 1.2s linear infinite;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v3m0 12v3m9-9h-3M6 12H3m15.364 6.364l-2.121-2.121M8.757 8.757L6.636 6.636m11.728 0l-2.121 2.121M8.757 15.243l-2.121 2.121" />
           </svg>
         </div>
-        <h2 style="font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: #F1F5F9; margin: 0 0 4px 0;">Bar Track</h2>
-        <p style="font-size: 13px; color: #94A3B8; margin: 0;">Loading Bar Operations & Stock System...</p>
+        <h2 style="font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: #F4F4F5; margin: 0 0 4px 0;">Bar Track</h2>
+        <p style="font-size: 13px; color: #A1A1AA; margin: 0;">Loading...</p>
       </div>
       <style>
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }

@@ -92,7 +92,10 @@ export function exportShiftToCsv(
       (item.ownerAdjustments || 0);
     const closing = item.closingPhysicalCount !== undefined ? item.closingPhysicalCount : available;
     const sold = item.recordedSales !== undefined ? item.recordedSales : Math.max(0, available - closing);
-    const revenue = sold * item.sellingPrice;
+    const revenue =
+      item.expectedSalesValue !== undefined
+        ? item.expectedSalesValue
+        : Math.round(sold * item.sellingPrice * 100) / 100;
     const discCount = item.discrepancyCount || 0;
     const discValue = item.discrepancyValue || 0;
 

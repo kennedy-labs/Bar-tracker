@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { User, ShiftStockItem, Expense, StockAdditionRecord } from '../../types';
 import { store } from '../../services/store';
 import { ShiftOpeningWizard } from './ShiftOpeningWizard';
@@ -6,29 +6,26 @@ import { IncomingTransferBanner } from '../common/IncomingTransferBanner';
 import { QuickActionSheet, QuickActionMode } from './QuickActionSheet';
 import { GuidedCountWizard } from './GuidedCountWizard';
 import { InterBusinessDispatchModal } from './InterBusinessDispatchModal';
-import { intelligentMatch } from '../../utils/searchMatcher';
 import {
   isUnitPlusCashProduct,
   getMakaliUnitPrice,
-  resolveAvailableMakali,
-  formatMakaliWithCash,
+  normalizeMakali,
+  decimalToMakali,
+  makaliToCompatNumber,
+  formatMakaliDelta,
 } from '../../utils/makali';
-import {
-  isKegProduct,
-  resolveCurrentKeg,
-  formatKegBadge,
-} from '../../utils/keg';
 import {
   CheckCircle2,
   PackagePlus,
-  AlertTriangle,
   Banknote,
-  PlayCircle,
-  Search,
+  ClipboardCheck,
   X,
   Truck,
   Trash2,
   Edit2,
+  LogOut,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface GuidedCounterWorkspaceProps {
@@ -45,20 +42,55 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
     return store.subscribe(() => setStoreTick((t) => t + 1));
   }, []);
 
-  const [isWizardOpen, setIsWizardOpen] = useState<boolean>(initialOpenWizard);
+  const [wizardMode, setWizardMode] = useState<'COUNT' | 'DRAWER' | null>(
+    initialOpenWizard ? 'COUNT' : null
+  );
   const [isRevisingFloats, setIsRevisingFloats] = useState<boolean>(false);
   const [quickActionMode, setQuickActionMode] = useState<QuickActionMode | null>(null);
   const [quickActionProductId, setQuickActionProductId] = useState<string | undefined>(undefined);
   const [showDispatchModal, setShowDispatchModal] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showDiscardModal, setShowDiscardModal] = useState<boolean>(false);
+  const [expensesExpanded, setExpensesExpanded] = useState<boolean>(false);
+  const [activityExpanded, setActivityExpanded] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [editingAdditionId, setEditingAdditionId] = useState<string | null>(null);
   const [editingQtyStr, setEditingQtyStr] = useState<string>('');
+  const [editingUnitsStr, setEditingUnitsStr] = useState<string>('');
+  const [editingKesStr, setEditingKesStr] = useState<string>('');
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3200);
   }, []);
+
+  const floatPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const floatTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const startFloatLongPress = (clientX: number, clientY: number) => {
+    floatTouchStartRef.current = { x: clientX, y: clientY };
+    if (floatPressTimerRef.current) clearTimeout(floatPressTimerRef.current);
+    floatPressTimerRef.current = setTimeout(() => {
+      floatPressTimerRef.current = null;
+      setIsRevisingFloats(true);
+    }, 500);
+  };
+
+  const cancelFloatLongPress = () => {
+    if (floatPressTimerRef.current) {
+      clearTimeout(floatPressTimerRef.current);
+      floatPressTimerRef.current = null;
+    }
+  };
+
+  const moveFloatLongPress = (clientX: number, clientY: number) => {
+    if (!floatTouchStartRef.current) return;
+    if (
+      Math.abs(clientX - floatTouchStartRef.current.x) > 10 ||
+      Math.abs(clientY - floatTouchStartRef.current.y) > 10
+    ) {
+      cancelFloatLongPress();
+    }
+  };
 
   const activeShift = store.getActiveShift();
   const activeShiftId = activeShift?.id || '';
@@ -75,25 +107,17 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
     () => (activeShiftId ? store.getExpenses(activeShiftId) : []),
     [activeShiftId, storeTick]
   );
-  const stockAdditions: StockAdditionRecord[] = useMemo(
-    () => (activeShiftId ? store.getStockAdditions(activeShiftId) : []),
-    [activeShiftId, storeTick]
-  );
+  const stockAdditions: StockAdditionRecord[] = useMemo(() => {
+    if (!activeShiftId) return [];
+    return [...store.getStockAdditions(activeShiftId)].sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }, [activeShiftId, storeTick]);
 
   const liveEstimate = useMemo(
     () => (activeShiftId ? store.getLiveShiftEstimate(activeShiftId) : null),
     [activeShiftId, storeTick]
   );
-
-  const ssiMap = useMemo(() => new Map(shiftStockItems.map((s) => [s.productId, s])), [shiftStockItems]);
-
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim();
-    if (!q) return [];
-    return products
-      .filter((p) => intelligentMatch(q, p.name) || p.category.toLowerCase().includes(q.toLowerCase()))
-      .slice(0, 8);
-  }, [products, searchQuery]);
 
   const shiftStartStr = activeShift?.openedAt
     ? new Date(activeShift.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -102,8 +126,8 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
   return (
     <div className="space-y-4 max-w-4xl mx-auto">
       {toastMessage && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-surface-2 border border-line-strong text-content text-xs font-medium shadow-xl flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-brand-strong shrink-0" />
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-[var(--radius-panel)] bg-surface-2 border border-line-strong text-content text-xs font-semibold shadow-xl flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -136,7 +160,7 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
               kegCounts,
               inconsistencyNote,
             });
-            setIsWizardOpen(false);
+            setWizardMode(null);
             showToast('Shift started.');
           }}
         />
@@ -157,130 +181,134 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
             showToast('Opening floats updated.');
           }}
         />
-      ) : isWizardOpen ? (
-        /* SCENARIO 2B: GUIDED CATEGORY-BY-CATEGORY CLOSING COUNT WIZARD */
+      ) : wizardMode ? (
+        /* SCENARIO 2B: CLOSING COUNT OR INCOME GENERATED (DRAWER) */
         <GuidedCountWizard
           shift={activeShift}
           products={products}
           shiftStockItems={shiftStockItems}
           stockAdditions={stockAdditions}
-          onExitToHub={() => setIsWizardOpen(false)}
-          onShiftClosed={() => setIsWizardOpen(false)}
+          initialMode={wizardMode}
+          onExitToHub={() => setWizardMode(null)}
+          onShiftClosed={() => setWizardMode(null)}
           onToast={showToast}
         />
       ) : (
         /* SCENARIO 2A: ACTIVE SHIFT ACTION HUB */
+        (() => {
+          const countedCount = liveEstimate?.countedCount || 0;
+          const totalProducts = liveEstimate?.totalProducts || products.length;
+          const allCounted = totalProducts > 0 && countedCount >= totalProducts;
+          const handleSubmitShiftClick = () => {
+            if (countedCount === 0) {
+              showToast('Record closing count first.');
+              setWizardMode('COUNT');
+              return;
+            }
+            setWizardMode('DRAWER');
+          };
+
+          return (
         <div className="space-y-4 pb-6">
-          {/* Shift Header & Live Pulse Strip */}
-          <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-4">
+          {/* Shift Header & Live Stats */}
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line-soft">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-strong">
-                  Active Counter Shift
+              <div className="min-w-0">
+                <div className="text-base font-display font-bold text-content truncate">
+                  {activeShift.workerName}
                 </div>
-                <div className="text-base font-bold text-content mt-0.5">
-                  {activeShift.workerName} · Started {shiftStartStr}
+                <div className="text-xs text-muted font-mono tabular-nums">
+                  {shiftStartStr} · <span className="text-warn font-semibold">Draft</span>
+                  {activeShift.previousWorkerName ? ` · from ${activeShift.previousWorkerName}` : ''}
                 </div>
-                {activeShift.previousWorkerName && (
-                  <div className="text-xs text-muted mt-0.5">
-                    Handed over from {activeShift.previousWorkerName}
-                  </div>
-                )}
               </div>
 
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowDiscardModal(true)}
+                  aria-label="Exit shift"
+                  className="min-h-[40px] px-3 rounded-[var(--radius-control)] bg-surface-2 hover:bg-danger-tint border border-line hover:border-danger-line text-xs font-semibold text-muted hover:text-danger flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Exit</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 divide-x divide-line-soft bg-ink-soft border border-line rounded-[var(--radius-panel)] py-3 text-center">
+              <div className="px-2">
+                <span className="text-[11px] font-medium text-muted block">Sales</span>
+                <span className="text-sm sm:text-base font-mono font-bold text-success tabular-nums">
+                  {(liveEstimate?.revenue || 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="px-2">
+                <span className="text-[11px] font-medium text-muted block">Expenses</span>
+                <span className="text-sm sm:text-base font-mono font-bold text-warn tabular-nums">
+                  {(liveEstimate?.totalExpenses || 0).toLocaleString()}
+                </span>
+              </div>
               <button
                 type="button"
-                onClick={() => setIsRevisingFloats(true)}
-                className="min-h-[44px] px-3.5 rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-xs font-medium text-muted hover:text-content cursor-pointer shrink-0"
+                aria-label="Floats"
+                onTouchStart={(e) => e.touches[0] && startFloatLongPress(e.touches[0].clientX, e.touches[0].clientY)}
+                onTouchMove={(e) => e.touches[0] && moveFloatLongPress(e.touches[0].clientX, e.touches[0].clientY)}
+                onTouchEnd={cancelFloatLongPress}
+                onTouchCancel={cancelFloatLongPress}
+                onMouseDown={(e) => {
+                  if (e.button === 0) startFloatLongPress(e.clientX, e.clientY);
+                }}
+                onMouseUp={cancelFloatLongPress}
+                onMouseLeave={cancelFloatLongPress}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  cancelFloatLongPress();
+                  setIsRevisingFloats(true);
+                }}
+                className="px-2 select-none cursor-pointer focus:outline-none hover:bg-surface-2/40 transition-colors"
               >
-                Edit Opening Floats
+                <span className="text-[11px] font-medium text-muted block">Floats</span>
+                <span className="text-sm sm:text-base font-mono font-bold text-content tabular-nums">
+                  {(
+                    Number(activeShift.openingCoinsFloat || 0) +
+                    Number(activeShift.openingCashFloat || 0) +
+                    Number(activeShift.openingMpesaBalance || 0)
+                  ).toLocaleString()}
+                </span>
               </button>
             </div>
-
-            <div className="grid grid-cols-3 divide-x divide-line-soft bg-ink-soft border border-line rounded-xl py-3 text-center">
-              <div className="px-2">
-                <span className="text-[11px] text-muted block">Est. Sales</span>
-                <span className="text-sm sm:text-base font-mono font-bold text-brand-strong tabular-nums">
-                  KES {(liveEstimate?.revenue || 0).toLocaleString()}
-                </span>
-              </div>
-              <div className="px-2">
-                <span className="text-[11px] text-muted block">Counted</span>
-                <span className="text-sm sm:text-base font-mono font-bold text-content tabular-nums">
-                  {liveEstimate?.countedCount || 0} / {liveEstimate?.totalProducts || products.length}
-                </span>
-              </div>
-              <div className="px-2">
-                <span className="text-[11px] text-muted block">Expenses</span>
-                <span className="text-sm sm:text-base font-mono font-bold text-warn tabular-nums">
-                  KES {(liveEstimate?.totalExpenses || 0).toLocaleString()}
-                </span>
-              </div>
-            </div>
           </div>
 
-          {/* 3 Primary Thumb-Zone Quick Actions */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setQuickActionProductId(undefined);
-                setQuickActionMode('RESTOCK');
-              }}
-              className="min-h-[56px] p-3.5 rounded-2xl bg-surface hover:bg-surface-2 border border-line text-left flex items-center gap-3 transition-colors cursor-pointer"
-            >
-              <PackagePlus className="w-5 h-5 text-emerald-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-content">+/- Stock</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setQuickActionProductId(undefined);
-                setQuickActionMode('REDUCE');
-              }}
-              className="min-h-[56px] p-3.5 rounded-2xl bg-surface hover:bg-surface-2 border border-line text-left flex items-center gap-3 transition-colors cursor-pointer"
-            >
-              <AlertTriangle className="w-5 h-5 text-warn shrink-0" />
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-content">Breakage</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setQuickActionProductId(undefined);
-                setQuickActionMode('EXPENSE');
-              }}
-              className="min-h-[56px] p-3.5 rounded-2xl bg-surface hover:bg-surface-2 border border-line text-left flex items-center gap-3 transition-colors cursor-pointer"
-            >
-              <Banknote className="w-5 h-5 text-danger shrink-0" />
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-content">Expense</div>
-              </div>
-            </button>
-          </div>
-
-          {/* Dominant Guided Closing Count CTA */}
+          {/* Primary Quick Stock Button */}
           <button
             type="button"
-            onClick={() => setIsWizardOpen(true)}
-            className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 rounded-2xl bg-brand hover:bg-brand-strong text-ink font-bold text-sm sm:text-base flex items-center justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer shadow-lg"
+            onClick={() => {
+              setQuickActionProductId(undefined);
+              setQuickActionMode('RESTOCK');
+            }}
+            className="w-full min-h-[52px] px-4 sm:px-5 rounded-[var(--radius-panel)] bg-surface hover:bg-surface-2 border border-line flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <PackagePlus className="w-5 h-5 text-success shrink-0" />
+              <span className="text-sm font-bold text-content">+/- Stock</span>
+            </div>
+            <span className="text-xs font-mono font-bold text-muted">→</span>
+          </button>
+
+          {/* Closing Count CTA */}
+          <button
+            type="button"
+            onClick={() => setWizardMode('COUNT')}
+            className="w-full min-h-[52px] px-4 sm:px-5 py-3 rounded-[var(--radius-panel)] bg-info-tint hover:bg-info-line/35 border border-info-line text-content font-bold text-sm sm:text-base flex items-center justify-between gap-3 transition-colors active:scale-[0.99] cursor-pointer"
           >
             <div className="flex items-center gap-2.5 min-w-0 text-left">
-              <PlayCircle className="w-5 h-5 shrink-0" />
-              <div className="min-w-0">
-                <div className="truncate">
-                  {(liveEstimate?.countedCount || 0) > 0
-                    ? `Resume Close (${liveEstimate?.countedCount}/${liveEstimate?.totalProducts})`
-                    : 'Close Shift'}
-                </div>
-              </div>
+              <ClipboardCheck className="w-5 h-5 text-info shrink-0" />
+              <span className="truncate">Closing Count</span>
             </div>
-            <span className="text-xs font-mono font-bold shrink-0">→</span>
+            <span className="text-xs font-mono font-bold text-info tabular-nums shrink-0">
+              {countedCount > 0 ? `${countedCount}/${totalProducts} →` : '→'}
+            </span>
           </button>
 
           {/* Secondary Tools Row */}
@@ -289,239 +317,313 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setShowDispatchModal(true)}
-                className="min-h-[42px] px-3.5 rounded-xl bg-surface border border-line hover:bg-surface-2 text-xs font-semibold text-content flex items-center gap-2 cursor-pointer"
+                className="min-h-[42px] px-3.5 rounded-[var(--radius-control)] bg-surface border border-line hover:bg-surface-2 text-xs font-semibold text-content flex items-center gap-2 cursor-pointer"
               >
-                <Truck className="w-4 h-4 text-brand-strong" />
-                <span>Send Stock to Partner Bar</span>
+                <Truck className="w-4 h-4 text-info" />
+                <span>Transfer</span>
               </button>
             </div>
           )}
 
-          {/* Quick Search Any Drink */}
-          <div className="bg-surface border border-line rounded-2xl p-4 space-y-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-faint absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Search drinks"
-                className="w-full min-h-[44px] bg-ink-soft border border-line focus:border-brand rounded-xl pl-10 pr-9 text-sm text-content focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-muted hover:text-content cursor-pointer"
-                  aria-label="Clear search"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
+          {/* Collapsible Shift Expenses Card */}
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setExpensesExpanded((v) => !v)}
+                aria-expanded={expensesExpanded}
+                className="flex-1 min-w-0 min-h-[38px] flex items-center gap-2 text-left cursor-pointer"
+              >
+                <Banknote className="w-4 h-4 text-danger shrink-0" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-content truncate">
+                  Expenses
+                </h3>
+                <span className="text-xs font-mono font-bold text-warn tabular-nums shrink-0">
+                  KES {expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0).toLocaleString()}
+                </span>
+                {expensesExpanded ? (
+                  <ChevronUp className="w-4 h-4 text-muted shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-muted shrink-0" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setQuickActionProductId(undefined);
+                  setQuickActionMode('EXPENSE');
+                }}
+                className="min-h-[38px] px-3 rounded-[var(--radius-control)] bg-surface-2 hover:bg-surface-3 border border-line text-xs font-semibold text-content cursor-pointer shrink-0"
+              >
+                + Add
+              </button>
             </div>
 
-            {searchQuery.trim() && (
-              <div className="divide-y divide-line-soft border border-line rounded-xl bg-ink-soft overflow-hidden">
-                {searchResults.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-muted">No matching drinks found.</div>
+            {expensesExpanded && (
+              <div className="mt-3">
+                {expenses.length === 0 ? (
+                  <div className="py-3 text-center text-xs text-muted border-t border-line-soft">
+                    None
+                  </div>
                 ) : (
-                  searchResults.map((p) => {
-                    const ssi = ssiMap.get(p.id);
-                    const avail = ssi
-                      ? Number(ssi.openingPhysicalCount || 0) +
-                        Number(ssi.additions || 0) +
-                        Number(ssi.transfersIn || 0) -
-                        Number(ssi.transfersOut || 0) -
-                        Number(ssi.damages || 0) +
-                        Number(ssi.ownerAdjustments || 0)
-                      : 0;
-
-                    return (
-                      <div key={p.id} className="p-3 flex items-center justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-semibold text-content truncate">{p.name}</div>
-                          <div className="text-xs text-muted font-mono tabular-nums">
-                            {isKegProduct(p) && ssi
-                              ? formatKegBadge(resolveCurrentKeg(ssi, p))
-                              : isUnitPlusCashProduct(p) && ssi
-                              ? (() => {
-                                  const m = resolveAvailableMakali(ssi, p);
-                                  return `Avail ${formatMakaliWithCash(m.units, m.remainderKes, getMakaliUnitPrice(p), p)}`;
-                                })()
-                              : `Avail ${avail} · KES ${p.sellingPrice.toLocaleString()}`}
+                  <div className="divide-y divide-line-soft border-t border-line-soft">
+                    {expenses.map((exp) => (
+                      <div key={exp.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-content truncate">{exp.description}</div>
+                          <div className="text-[11px] text-muted">
+                            {new Date(exp.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isKegProduct(p) ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                store.addKegPendingTank({
-                                  productId: p.id,
-                                  count: 1,
-                                  shiftId: activeShiftId,
-                                  actorName: currentUser.name,
-                                });
-                                showToast(`${p.name}: +1 Tank`);
-                              }}
-                              className="min-h-[44px] px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-400 text-xs font-semibold cursor-pointer active:scale-95"
-                            >
-                              + Tank
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQuickActionProductId(p.id);
-                                  setQuickActionMode('RESTOCK');
-                                }}
-                                className="min-h-[44px] px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-400 text-xs font-semibold cursor-pointer active:scale-95"
-                              >
-                                + Add
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQuickActionProductId(p.id);
-                                  setQuickActionMode('REDUCE');
-                                }}
-                                className="min-h-[44px] px-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-400 text-xs font-semibold cursor-pointer active:scale-95"
-                              >
-                                - Subtract
-                              </button>
-                            </>
-                          )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="font-mono font-bold text-danger tabular-nums">
+                            -KES {Number(exp.amount || 0).toLocaleString()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              store.deleteExpense(exp.id);
+                              showToast('Expense removed.');
+                            }}
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-muted hover:text-danger hover:bg-danger-tint/40 cursor-pointer"
+                            aria-label="Remove expense"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
-                    );
-                  })
+                    ))}
+                  </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* Mid-Shift Restocks & Expenses Log */}
-          {(stockAdditions.length > 0 || expenses.length > 0) && (
-            <div className="bg-surface border border-line rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  This Shift's Logged Activity
-                </h3>
-                <span className="text-xs font-mono text-muted tabular-nums">
-                  {stockAdditions.length + expenses.length} entries
-                </span>
-              </div>
-
-              <div className="divide-y divide-line-soft">
-                {stockAdditions.map((ev) => (
-                  <div key={ev.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                    {editingAdditionId === ev.id ? (
-                      <div className="flex items-center gap-2 flex-1">
-                        <span className="text-content font-semibold truncate">{ev.productName}</span>
-                        <input
-                          type="number"
-                          step="any"
-                          value={editingQtyStr}
-                          onChange={(e) => setEditingQtyStr(e.target.value)}
-                          className="w-20 min-h-[36px] bg-ink-soft border border-line-strong rounded-lg px-2 text-center font-mono text-content"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const val = parseFloat(editingQtyStr);
-                            if (!isNaN(val) && val !== 0) {
-                              store.updateStockAddition(ev.id, { quantity: val });
-                              showToast('Updated restock entry.');
-                            }
-                            setEditingAdditionId(null);
-                          }}
-                          className="min-h-[36px] px-3 rounded-lg bg-brand text-ink font-bold cursor-pointer"
-                        >
-                          Save
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingAdditionId(null)}
-                          className="min-h-[36px] px-2 text-muted hover:text-content cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
+          {/* Collapsible Shift Analytics / Actions Log */}
+          {stockAdditions.length > 0 && (() => {
+            const visibleActions = activityExpanded ? stockAdditions : stockAdditions.slice(0, 1);
+            return (
+              <div className="bg-surface border border-line rounded-[var(--radius-card)] p-4 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setActivityExpanded((v) => !v)}
+                  aria-expanded={activityExpanded}
+                  className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
+                      Activity
+                    </h3>
+                    <span className="text-xs font-mono text-faint tabular-nums">
+                      {stockAdditions.length}
+                    </span>
+                  </div>
+                  {stockAdditions.length > 1 && (
+                    activityExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-muted shrink-0" />
                     ) : (
-                      <>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-content truncate">
-                            <span className={ev.quantity >= 0 ? 'text-emerald-400 font-mono' : 'text-rose-400 font-mono'}>
-                              {ev.quantity >= 0 ? `+${ev.quantity}` : ev.quantity}
-                            </span>{' '}
-                            {ev.productName}
-                          </div>
-                          <div className="text-[11px] text-muted truncate">
-                            {ev.reason || (ev.quantity >= 0 ? 'Restock' : 'Reduction')} ·{' '}
-                            {new Date(ev.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingAdditionId(ev.id);
-                              setEditingQtyStr(String(ev.quantity));
-                            }}
-                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-muted hover:text-content hover:bg-surface-2 cursor-pointer"
-                            aria-label="Edit entry"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              store.deleteStockAddition(ev.id);
-                              showToast('Entry removed.');
-                            }}
-                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-muted hover:text-danger hover:bg-danger-tint/40 cursor-pointer"
-                            aria-label="Remove entry"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ))}
+                      <ChevronDown className="w-4 h-4 text-muted shrink-0" />
+                    )
+                  )}
+                </button>
 
-                {expenses.map((exp) => (
-                  <div key={exp.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-content truncate">{exp.description}</div>
-                      <div className="text-[11px] text-muted">
-                        Expense ·{' '}
-                        {new Date(exp.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="font-mono font-bold text-danger tabular-nums">
-                        -KES {exp.amount.toLocaleString()}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          store.deleteExpense(exp.id);
-                          showToast('Expense removed.');
-                        }}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-muted hover:text-danger hover:bg-danger-tint/40 cursor-pointer"
-                        aria-label="Remove expense"
+                <div className="space-y-1">
+                  {visibleActions.map((ev, idx) => {
+                    const isLatest = idx === 0;
+                    const evProd = products.find((p) => p.id === ev.productId);
+                    const isEvMakali = isUnitPlusCashProduct(evProd);
+                    const evPrice = getMakaliUnitPrice(evProd);
+                    const evDeltaLabel = isEvMakali
+                      ? formatMakaliDelta(ev.quantity, evPrice, ev.units, ev.valueRemainder, evProd)
+                      : ev.quantity >= 0
+                      ? `+${ev.quantity}`
+                      : `${ev.quantity}`;
+
+                    return (
+                      <div
+                        key={ev.id}
+                        className={
+                          isLatest
+                            ? 'p-3 rounded-[var(--radius-panel)] bg-ink-soft border border-line flex items-center justify-between gap-2 text-xs'
+                            : 'ml-3 pl-3 border-l-2 border-line-soft py-2 flex items-center justify-between gap-2 text-xs relative'
+                        }
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                        {!isLatest && (
+                          <span className="w-2 h-2 rounded-full bg-surface-3 border border-line-strong absolute -left-[5px] top-1/2 -translate-y-1/2" />
+                        )}
+                        {editingAdditionId === ev.id ? (
+                          <div className="flex flex-wrap items-center gap-2 flex-1">
+                            <span className="text-content font-semibold truncate">{ev.productName}</span>
+                            {isEvMakali ? (
+                              <>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  inputMode="numeric"
+                                  value={editingUnitsStr}
+                                  onChange={(e) => setEditingUnitsStr(e.target.value)}
+                                  aria-label="Edit units"
+                                  className="w-16 min-h-[36px] bg-ink-soft border border-line-strong rounded-lg px-2 text-center font-mono text-content"
+                                />
+                                <span className="text-[11px] text-muted">u</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  inputMode="numeric"
+                                  value={editingKesStr}
+                                  onChange={(e) => setEditingKesStr(e.target.value)}
+                                  aria-label="Edit KES value"
+                                  className="w-20 min-h-[36px] bg-ink-soft border border-line-strong rounded-lg px-2 text-center font-mono text-content"
+                                />
+                                <span className="text-[11px] text-muted">sh</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const u = Math.max(0, Math.floor(Number(editingUnitsStr) || 0));
+                                    const rem = Math.max(0, Math.round(Number(editingKesStr) || 0));
+                                    const norm = normalizeMakali(u, rem, evPrice);
+                                    if (norm.totalKes > 0) {
+                                      const isNeg = ev.quantity < 0 || ev.adjustmentType === 'REDUCE';
+                                      store.updateStockAddition(ev.id, {
+                                        quantity: isNeg
+                                          ? -makaliToCompatNumber(norm.totalKes, evPrice)
+                                          : makaliToCompatNumber(norm.totalKes, evPrice),
+                                        units: norm.units,
+                                        valueRemainder: norm.remainderKes,
+                                      });
+                                      showToast('Updated.');
+                                    }
+                                    setEditingAdditionId(null);
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-brand text-brand-ink font-bold cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  value={editingQtyStr}
+                                  onChange={(e) => setEditingQtyStr(e.target.value)}
+                                  className="w-20 min-h-[36px] bg-ink-soft border border-line-strong rounded-lg px-2 text-center font-mono text-content"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const val = parseFloat(editingQtyStr);
+                                    if (!isNaN(val) && val !== 0) {
+                                      store.updateStockAddition(ev.id, { quantity: val });
+                                      showToast('Updated.');
+                                    }
+                                    setEditingAdditionId(null);
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-brand text-brand-ink font-bold cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingAdditionId(null)}
+                              className="min-h-[36px] px-2 text-muted hover:text-content cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="min-w-0 flex items-center gap-2.5">
+                              {isLatest && (
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${
+                                    ev.quantity >= 0 ? 'bg-success' : 'bg-danger'
+                                  }`}
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className={`${isLatest ? 'font-bold text-content text-xs' : 'font-medium text-muted text-xs'} truncate`}>
+                                  <span className={ev.quantity >= 0 ? 'text-success font-mono' : 'text-danger font-mono'}>
+                                    {evDeltaLabel}
+                                  </span>{' '}
+                                  {ev.productName}
+                                </div>
+                                <div className="text-[11px] text-faint truncate">
+                                  {new Date(ev.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingAdditionId(ev.id);
+                                  setEditingQtyStr(String(ev.quantity));
+                                  if (isEvMakali) {
+                                    const m =
+                                      ev.units !== undefined || ev.valueRemainder !== undefined
+                                        ? normalizeMakali(Math.abs(ev.units ?? 0), Math.abs(ev.valueRemainder ?? 0), evPrice)
+                                        : decimalToMakali(Math.abs(ev.quantity || 0), evPrice);
+                                    setEditingUnitsStr(String(m.units));
+                                    setEditingKesStr(String(m.remainderKes));
+                                  }
+                                }}
+                                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-muted hover:text-content hover:bg-surface-2 cursor-pointer"
+                                aria-label="Edit entry"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  store.deleteStockAddition(ev.id);
+                                  showToast('Entry removed.');
+                                }}
+                                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-muted hover:text-danger hover:bg-danger-tint/40 cursor-pointer"
+                                aria-label="Remove entry"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
+
+          {/* Bottom Next Bar */}
+          <div className="sticky bottom-0 z-30 -mx-1 px-1 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] bg-ink/90 backdrop-blur-md">
+            <button
+              type="button"
+              onClick={handleSubmitShiftClick}
+              className={`w-full min-h-[48px] px-4 rounded-[var(--radius-panel)] font-bold text-sm flex items-center justify-between gap-2 transition-colors active:scale-[0.99] cursor-pointer ${
+                allCounted
+                  ? 'bg-brand hover:bg-brand-strong text-brand-ink'
+                  : 'bg-surface hover:bg-surface-2 border border-brand-line text-content'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className={`w-4 h-4 shrink-0 ${allCounted ? 'text-brand-ink' : 'text-brand'}`} />
+                <span className="truncate">Next</span>
+              </div>
+              <span className={`text-xs font-mono font-bold shrink-0 ${allCounted ? 'text-brand-ink' : 'text-brand-strong'}`}>
+                Income →
+              </span>
+            </button>
+          </div>
         </div>
+          );
+        })()
       )}
 
       {/* Quick Action Modal Sheet */}
@@ -552,6 +654,81 @@ export const GuidedCounterWorkspace: React.FC<GuidedCounterWorkspaceProps> = ({
             showToast(`Dispatched ${quantity}x ${productName} to ${partnerName}`);
           }}
         />
+      )}
+
+      {/* Discard Draft Shift Confirmation Modal */}
+      {showDiscardModal && activeShift && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          onClick={() => setShowDiscardModal(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-surface border border-line rounded-[var(--radius-card)] p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <h3 className="text-base font-display font-bold text-content">
+                  Discard draft shift?
+                </h3>
+                <p className="text-xs text-muted">
+                  Stock resets to opening.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDiscardModal(false)}
+                aria-label="Close"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-muted hover:text-content hover:bg-surface-2 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(expenses.length > 0 || stockAdditions.length > 0) && (
+              <div className="px-3 py-2 rounded-[var(--radius-control)] bg-danger-tint border border-danger-line text-xs font-mono text-danger flex items-center justify-between gap-2">
+                <span>Clears draft</span>
+                <span>
+                  {[
+                    expenses.length > 0 ? `${expenses.length} exp` : '',
+                    stockAdditions.length > 0 ? `${stockAdditions.length} restock` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowDiscardModal(false)}
+                className="min-h-[48px] px-4 rounded-[var(--radius-control)] bg-surface-2 hover:bg-surface-3 border border-line text-sm font-semibold text-content cursor-pointer"
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = store.discardDraftShift(
+                    activeShift.id,
+                    currentUser.name || activeShift.workerName
+                  );
+                  setShowDiscardModal(false);
+                  if (ok) {
+                    setWizardMode(null);
+                    setIsRevisingFloats(false);
+                    setEditingAdditionId(null);
+                    showToast('Shift discarded.');
+                  }
+                }}
+                className="min-h-[48px] px-4 rounded-[var(--radius-control)] bg-danger hover:opacity-90 text-sm font-bold text-white cursor-pointer"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

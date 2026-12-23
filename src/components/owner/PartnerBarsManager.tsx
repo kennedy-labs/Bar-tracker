@@ -89,8 +89,8 @@ export const PartnerBarsManager: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* 1. Bar Identity & Quick Connect Header Card */}
-      <div className="p-5 md:p-6 rounded-3xl bg-[#121824] border border-[#1E293B] shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+      <div className="p-5 md:p-6 rounded-3xl bg-surface border border-line shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-400 uppercase tracking-wider">
               <Building2 className="w-4 h-4" />
@@ -103,7 +103,7 @@ export const PartnerBarsManager: React.FC = () => {
 
           {/* One-Time Shift Code Box */}
           {shiftCodeInfo.isShiftActive ? (
-            <div className="flex items-center gap-3 bg-[#0E1420] border border-slate-800 p-3 rounded-2xl">
+            <div className="flex items-center gap-3 bg-ink-soft border border-line p-3 rounded-2xl">
               <div>
                 <div className="flex items-center gap-1.5 text-[10px] uppercase font-mono text-emerald-400">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -116,14 +116,14 @@ export const PartnerBarsManager: React.FC = () => {
               <div className="flex flex-col gap-1">
                 <button
                   onClick={handleCopyCode}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 text-content hover:text-white transition-colors cursor-pointer"
                   title="Copy 1-Time Shift Code"
                 >
                   {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
                 <button
                   onClick={handleRegenerateCode}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 text-content hover:text-white transition-colors cursor-pointer"
                   title="New code"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
@@ -142,7 +142,7 @@ export const PartnerBarsManager: React.FC = () => {
 
         {/* Connect New Bar Input Form */}
         <form onSubmit={handleConnect} className="space-y-3">
-          <label className="block text-xs font-bold text-slate-200 uppercase tracking-wider">
+          <label className="block text-xs font-bold text-content uppercase tracking-wider">
             Link Neighboring Bar for Stock Transfers
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -151,11 +151,11 @@ export const PartnerBarsManager: React.FC = () => {
               value={connectInput}
               onChange={(e) => setConnectInput(e.target.value)}
               
-              className="flex-1 bg-[#0E1420] border border-slate-700 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none"
+              className="flex-1 bg-ink-soft border border-line-strong focus:border-brand rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none"
             />
             <button
               type="submit"
-              className="py-2.5 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-lg shadow-emerald-950/40"
+              className="py-2.5 px-5 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-lg shadow-emerald-950/40"
             >
               <Plus className="w-4 h-4" />
               <span>Link Bar</span>
@@ -179,21 +179,21 @@ export const PartnerBarsManager: React.FC = () => {
       </div>
 
       {/* 2. Connected Partner Bars & Mutual Ledgers */}
-      <div className="p-5 md:p-6 rounded-3xl bg-[#121824] border border-[#1E293B] space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+      <div className="p-5 md:p-6 rounded-3xl bg-surface border border-line space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-line">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
               <Truck className="w-4 h-4 text-amber-400" />
               <span>Partner Bars</span>
             </h3>
           </div>
-          <span className="text-xs font-mono font-bold text-slate-400">
+          <span className="text-xs font-mono font-bold text-muted">
             {partners.length} Linked
           </span>
         </div>
 
         {partners.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-800 rounded-2xl">
+          <div className="p-8 text-center text-faint text-xs border border-dashed border-line rounded-2xl">
             No partner bars yet.
           </div>
         ) : (
@@ -205,12 +205,12 @@ export const PartnerBarsManager: React.FC = () => {
               return (
                 <div
                   key={p.id}
-                  className="p-4 rounded-2xl bg-[#0E1420] border border-slate-800 space-y-3"
+                  className="p-4 rounded-2xl bg-ink-soft border border-line space-y-3"
                 >
                   <div className="flex items-start justify-between">
                     <div>
                       <h4 className="text-sm font-bold text-white">{p.partnerName}</h4>
-                      <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-2">
+                      <div className="text-[11px] text-muted font-mono mt-0.5 flex items-center gap-2">
                         <span>Code: {p.partnerConnectCode}</span>
                         {p.partnerPhone && (
                           <>
@@ -226,15 +226,15 @@ export const PartnerBarsManager: React.FC = () => {
                         setSettlingPartner(p);
                         setSettleAmount(String(Math.abs(p.netTransferBalance) || ''));
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition-colors cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 text-content text-[11px] font-medium transition-colors cursor-pointer"
                     >
                       Settle Balance
                     </button>
                   </div>
 
                   {/* Net Balance Pill Box */}
-                  <div className="p-3 rounded-xl bg-[#151D2C] border border-slate-800 flex items-center justify-between font-mono text-xs">
-                    <span className="text-slate-400 text-[11px]">Net Stock Balance:</span>
+                  <div className="p-3 rounded-xl bg-surface-2 border border-line flex items-center justify-between font-mono text-xs">
+                    <span className="text-muted text-[11px]">Net Stock Balance:</span>
                     <div>
                       {owesUs ? (
                         <span className="font-bold text-emerald-400">
@@ -245,7 +245,7 @@ export const PartnerBarsManager: React.FC = () => {
                           - KES {Math.abs(p.netTransferBalance).toLocaleString()} (We owe them)
                         </span>
                       ) : (
-                        <span className="font-bold text-slate-400">
+                        <span className="font-bold text-muted">
                           Balanced (KES 0)
                         </span>
                       )}
@@ -259,26 +259,26 @@ export const PartnerBarsManager: React.FC = () => {
       </div>
 
       {/* 3. Inter-Bar Transfer History Ledger */}
-      <div className="p-5 md:p-6 rounded-3xl bg-[#121824] border border-[#1E293B] space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+      <div className="p-5 md:p-6 rounded-3xl bg-surface border border-line space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-line">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider">
               Transfer History
             </h3>
           </div>
-          <span className="text-xs font-mono text-slate-400 font-bold">
+          <span className="text-xs font-mono text-muted font-bold">
             {transfers.length} Records
           </span>
         </div>
 
         {transfers.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-800 rounded-2xl">
+          <div className="p-8 text-center text-faint text-xs border border-dashed border-line rounded-2xl">
             No transfers yet.
           </div>
         ) : (
-          <div className="overflow-x-auto border border-slate-800 rounded-2xl bg-[#0E1420]">
+          <div className="overflow-x-auto border border-line rounded-2xl bg-ink-soft">
             <table className="w-full text-xs text-left">
-              <thead className="bg-[#151D2C] text-slate-400 font-mono text-[10px] uppercase border-b border-slate-800">
+              <thead className="bg-surface-2 text-muted font-mono text-[10px] uppercase border-b border-line">
                 <tr>
                   <th className="p-3">Time</th>
                   <th className="p-3">Direction</th>
@@ -288,14 +288,14 @@ export const PartnerBarsManager: React.FC = () => {
                   <th className="p-3 text-center">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800 font-mono">
+              <tbody className="divide-y divide-line-soft font-mono">
                 {transfers.map((t) => {
                   const isOutbound = t.fromBusinessId === currentBiz.id;
                   return (
-                    <tr key={t.id} className="hover:bg-slate-900/40">
-                      <td className="p-3 text-slate-400">
+                    <tr key={t.id} className="hover:bg-ink-soft">
+                      <td className="p-3 text-muted">
                         {new Date(t.dispatchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        <div className="text-[10px] text-slate-600">
+                        <div className="text-[10px] text-faint">
                           {new Date(t.dispatchedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                         </div>
                       </td>
@@ -316,7 +316,7 @@ export const PartnerBarsManager: React.FC = () => {
                       <td className="p-3">
                         <span className="text-white font-bold">{t.quantity}x</span> {t.productName}
                       </td>
-                      <td className="p-3 text-right font-bold text-slate-200">
+                      <td className="p-3 text-right font-bold text-content">
                         KES {t.totalTransferValue.toLocaleString()}
                       </td>
                       <td className="p-3 text-center font-sans">
@@ -344,14 +344,14 @@ export const PartnerBarsManager: React.FC = () => {
       {/* Settle Balance Modal */}
       {settlingPartner && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div className="bg-surface border border-line rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-line">
               <h3 className="text-sm font-bold text-white">
                 Settle Balance with {settlingPartner.partnerName}
               </h3>
               <button
                 onClick={() => setSettlingPartner(null)}
-                className="p-1 text-slate-400 hover:text-white"
+                className="p-1 text-muted hover:text-white"
               >
                 ✕
               </button>
@@ -359,19 +359,19 @@ export const PartnerBarsManager: React.FC = () => {
 
             <form onSubmit={handleSettleSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-400 mb-1">Settlement Amount (KES)</label>
+                <label className="block text-muted mb-1">Settlement Amount (KES)</label>
                 <input
                   type="number"
                   required
                   min="1"
                   value={settleAmount}
                   onChange={(e) => setSettleAmount(e.target.value)}
-                  className="w-full bg-[#0E1420] border border-slate-700 rounded-xl px-3 py-2 text-white font-mono font-bold text-base focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-ink-soft border border-line-strong rounded-xl px-3 py-2 text-white font-mono font-bold text-base focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1">Payment Method</label>
+                <label className="block text-muted mb-1">Payment Method</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -379,7 +379,7 @@ export const PartnerBarsManager: React.FC = () => {
                     className={`p-2.5 rounded-xl border text-center font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                       settleMethod === 'CASH'
                         ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                        : 'border-slate-800 text-slate-400'
+                        : 'border-line text-muted'
                     }`}
                   >
                     <Banknote className="w-4 h-4" />
@@ -391,7 +391,7 @@ export const PartnerBarsManager: React.FC = () => {
                     className={`p-2.5 rounded-xl border text-center font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                       settleMethod === 'MPESA'
                         ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
-                        : 'border-slate-800 text-slate-400'
+                        : 'border-line text-muted'
                     }`}
                   >
                     <Smartphone className="w-4 h-4" />
@@ -402,7 +402,7 @@ export const PartnerBarsManager: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs tracking-wide shadow-lg shadow-emerald-950/50 cursor-pointer"
+                className="w-full py-3 rounded-xl bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs tracking-wide shadow-lg shadow-emerald-950/50 cursor-pointer"
               >
                 Confirm Settlement
               </button>

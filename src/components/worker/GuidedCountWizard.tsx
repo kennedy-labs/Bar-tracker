@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { Product, Shift, ShiftStockItem, StockAdditionRecord } from '../../types';
 import { store } from '../../services/store';
 import { useBackHandler } from '../../services/navigationHistory';
+import { AddKegModal } from '../common/AddKegModal';
 import {
   isUnitPlusCashProduct,
   isMuratinaProduct,
@@ -24,6 +25,7 @@ import {
   kegToCompatCount,
   resolveCurrentKeg,
   calculateKegShiftSales,
+  formatKegWeight,
 } from '../../utils/keg';
 import {
   CheckCircle2,
@@ -44,6 +46,7 @@ interface GuidedCountWizardProps {
   products: Product[];
   shiftStockItems: ShiftStockItem[];
   stockAdditions: StockAdditionRecord[];
+  initialMode?: 'COUNT' | 'DRAWER';
   onExitToHub: () => void;
   onShiftClosed: () => void;
   onToast: (msg: string) => void;
@@ -73,13 +76,16 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
   shift,
   products,
   shiftStockItems,
+  initialMode = 'COUNT',
   onExitToHub,
   onShiftClosed,
   onToast,
 }) => {
   useBackHandler(true, onExitToHub, 'guided-count-wizard');
 
+  const isDrawerMode = initialMode === 'DRAWER';
   const initialDraft = useMemo(() => store.getHandoverDraft(shift.id), [shift.id]);
+  const [addKegProductId, setAddKegProductId] = useState<string | null>(null);
 
   const categories = useMemo(() => {
     const present = new Set(products.map((p) => p.category));
@@ -92,13 +98,14 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
     return ordered;
   }, [products]);
 
-  const steps = useMemo(() => ['ALL', ...categories, 'DRAWER'], [categories]);
+  const steps = useMemo(() => (isDrawerMode ? ['DRAWER'] : ['ALL', ...categories]), [categories, isDrawerMode]);
 
   const [activeStep, setActiveStep] = useState<string>(() => {
-    if (initialDraft?.activeCategory && steps.includes(initialDraft.activeCategory)) {
+    if (isDrawerMode) return 'DRAWER';
+    if (initialDraft?.activeCategory && initialDraft.activeCategory !== 'DRAWER' && steps.includes(initialDraft.activeCategory)) {
       return initialDraft.activeCategory;
     }
-    return steps[0] || 'DRAWER';
+    return steps[0] || 'ALL';
   });
 
   const [countedIds, setCountedIds] = useState<string[]>(() => {
@@ -224,10 +231,10 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
   };
 
   const setKegClosing = (product: Product, grossWeightKg: number) => {
-    const cleanGross = clampKegGrossKg(grossWeightKg, product);
     const ssi = ssiMap.get(product.id);
+    const cleanGross = clampKegGrossKg(grossWeightKg, product, ssi);
     const curState = resolveCurrentKeg(ssi, product);
-    const effectivePhysical = kegToCompatCount(cleanGross, curState.pendingTanks, product);
+    const effectivePhysical = kegToCompatCount(cleanGross, curState.pendingTankList, product, ssi);
 
     store.updateShiftStockItemRow({
       shiftId: shift.id,
@@ -280,7 +287,16 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
       const nextCountedArr = Array.from(newlyCounted);
       setCountedIds(nextCountedArr);
 
-      const nextStep = activeStep === 'ALL' ? 'DRAWER' : (steps[stepIndex + 1] || 'DRAWER');
+      const isFinishingCount = activeStep === 'ALL' || stepIndex >= steps.length - 1;
+      if (isFinishingCount) {
+        setFilterQuery('');
+        persistDraft(activeStep, nextCountedArr);
+        onToast('Count saved. Tap Submit when ready.');
+        onExitToHub();
+        return;
+      }
+
+      const nextStep = steps[stepIndex + 1];
       setFilterQuery('');
       setActiveStep(nextStep);
       persistDraft(nextStep, nextCountedArr);
@@ -288,11 +304,11 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
   };
 
   const handlePrevStep = () => {
-    if (stepIndex > 0) {
+    if (isDrawerMode || stepIndex <= 0) {
+      onExitToHub();
+    } else {
       setFilterQuery('');
       setActiveStep(steps[stepIndex - 1]);
-    } else {
-      onExitToHub();
     }
   };
 
@@ -351,27 +367,24 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
   return (
     <div className="max-w-3xl mx-auto pb-24 space-y-4">
       {/* Progress Header & Category Tabs (Scrollable in normal flow to keep fixed chrome <= 15%) */}
-      <div className="bg-surface border border-line rounded-2xl p-4 space-y-3">
+      <div className="bg-surface border border-line rounded-[var(--radius-card)] p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-strong">
-              Guided Closing Count
-            </div>
-            <h2 className="text-lg font-bold text-content">
-              {CATEGORY_LABELS[activeStep] || activeStep.replace(/_/g, ' ')}
+            <h2 className="text-lg font-display font-bold text-content">
+              {isDrawerMode ? 'Income' : (CATEGORY_LABELS[activeStep] || activeStep.replace(/_/g, ' '))}
             </h2>
           </div>
 
-          <div className="text-right shrink-0">
-            <div className="text-xs font-mono font-bold text-content tabular-nums">
-              {totalVerifiedOverall} / {products.length} verified
-            </div>
+          <div className="text-right shrink-0 flex items-center gap-3">
+            <span className="text-xs font-mono font-bold text-muted tabular-nums">
+              {totalVerifiedOverall}/{products.length}
+            </span>
             <button
               type="button"
               onClick={onExitToHub}
-              className="min-h-[36px] px-2 -mr-2 text-xs font-medium text-muted hover:text-content underline cursor-pointer inline-flex items-center"
+              className="min-h-[36px] px-2.5 rounded-[var(--radius-control)] bg-surface-2 hover:bg-surface-3 border border-line text-xs font-semibold text-content cursor-pointer inline-flex items-center"
             >
-              Pause to Hub
+              Hub
             </button>
           </div>
         </div>
@@ -386,57 +399,42 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
           />
         </div>
 
-        {/* Category Segmented Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {steps.map((step) => {
-            const isCurrent = activeStep === step;
-            if (step === 'DRAWER') {
+        {/* Category Segmented Tabs (hidden in standalone Income Generated mode) */}
+        {!isDrawerMode && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {steps.map((step) => {
+              const isCurrent = activeStep === step;
+              const catItems = step === 'ALL' ? products : products.filter((p) => p.category === step);
+              const catCounted = catItems.filter(
+                (p) => countedSet.has(p.id) || ssiMap.get(p.id)?.closingPhysicalCount !== undefined
+              ).length;
+              const catDone = catItems.length > 0 && catCounted === catItems.length;
+
               return (
                 <button
                   key={step}
                   type="button"
-                  onClick={() => setActiveStep('DRAWER')}
-                  className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+                  onClick={() => {
+                    setFilterQuery('');
+                    setActiveStep(step);
+                  }}
+                  className={`min-h-[38px] px-3 rounded-lg text-xs font-medium whitespace-nowrap border transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 tabular-nums ${
                     isCurrent
-                      ? 'bg-brand-tint border-brand-line text-brand-strong'
+                      ? 'bg-brand-tint border-brand-line text-brand-strong font-semibold'
+                      : catDone
+                      ? 'bg-success-tint border-success-line/70 text-success'
                       : 'bg-ink-soft border-line text-muted hover:text-content'
                   }`}
                 >
-                  Drawer Cash
+                  <span>{CATEGORY_LABELS[step] || step.replace(/_/g, ' ')}</span>
+                  <span className="font-mono text-[11px]">
+                    {catCounted}/{catItems.length}
+                  </span>
                 </button>
               );
-            }
-
-            const catItems = step === 'ALL' ? products : products.filter((p) => p.category === step);
-            const catCounted = catItems.filter(
-              (p) => countedSet.has(p.id) || ssiMap.get(p.id)?.closingPhysicalCount !== undefined
-            ).length;
-            const catDone = catItems.length > 0 && catCounted === catItems.length;
-
-            return (
-              <button
-                key={step}
-                type="button"
-                onClick={() => {
-                  setFilterQuery('');
-                  setActiveStep(step);
-                }}
-                className={`min-h-[38px] px-3 rounded-lg text-xs font-medium whitespace-nowrap border transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 tabular-nums ${
-                  isCurrent
-                    ? 'bg-brand-tint border-brand-line text-brand-strong font-semibold'
-                    : catDone
-                    ? 'bg-ink-soft border-brand-line/60 text-brand-strong'
-                    : 'bg-ink-soft border-line text-muted hover:text-content'
-                }`}
-              >
-                <span>{CATEGORY_LABELS[step] || step.replace(/_/g, ' ')}</span>
-                <span className="font-mono text-[11px]">
-                  {catCounted}/{catItems.length}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+            })}
+          </div>
+        )}
       </div>
 
       {/* Category Drink Cards OR Final Drawer Reconciliation */}
@@ -503,7 +501,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   ? calculateMakaliSold(availMakali!, closeMakali!, makaliPrice)
                   : null;
 
-                const kegCfg = isKeg ? getKegConfig(p) : null;
+                const kegCfg = isKeg ? getKegConfig(p, ssi) : null;
                 const kegCurState = isKeg ? resolveCurrentKeg(ssi, p) : null;
                 const rawKegStr = localInputs[`${p.id}_keg`];
                 const liveKegGross = isKeg
@@ -515,11 +513,16 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   ? calculateKegShiftSales(ssi, p, liveKegGross)
                   : null;
 
+                const liveClosing =
+                  !isKeg && !isMakali && localInputs[p.id] !== undefined && localInputs[p.id] !== '' && Number.isFinite(parseFloat(localInputs[p.id]))
+                    ? Math.max(0, parseFloat(localInputs[p.id]))
+                    : closing;
+
                 const sold = isKeg
                   ? (kegCalc?.totalSoldKg ?? 0)
                   : isMakali
                   ? makaliCalc!.sold.totalKes
-                  : Math.round(Math.max(0, available - closing) * 100) / 100;
+                  : Math.round(Math.max(0, available - liveClosing) * 100) / 100;
                 const rate = p.sellingPrice || 0;
                 const revenue = isKeg
                   ? (kegCalc?.revenue ?? 0)
@@ -535,7 +538,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                         <div className="flex items-center gap-1.5">
                           <CheckCircle2
                             className={`w-4 h-4 shrink-0 ${
-                              isVerified ? 'text-brand-strong' : 'text-line-strong'
+                              isVerified ? 'text-success' : 'text-line-strong'
                             }`}
                           />
                           <span className="text-sm sm:text-base font-semibold text-content truncate">
@@ -545,8 +548,14 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                         <div className="text-xs text-muted font-mono tabular-nums mt-0.5 sm:pl-5.5">
                           {isKeg && kegCalc && kegCfg ? (
                             <>
-                              Open {kegCalc.openingTankGrossKg}kg · Pending {kegCalc.pendingTanks} · KES{' '}
-                              {kegCfg.sellingPricePerTank.toLocaleString()}/tank
+                              Open {formatKegWeight(kegCalc.openingTankGrossKg)}kg ·{' '}
+                              {kegCalc.pendingTanks > 0
+                                ? `Queued ${kegCalc.pendingTanks}${kegCalc.pendingTankList[0] ? ` (${formatKegWeight(kegCalc.pendingTankList[0].fullWeightKg)}kg)` : ''}`
+                                : 'No keg queued'}{' '}
+                              ·{' '}
+                              {kegCalc.pricingMode === 'PER_KG'
+                                ? `KES ${kegCalc.sellingPricePerKg.toLocaleString()}/kg`
+                                : `KES ${kegCalc.sellingPricePerTank.toLocaleString()}/tank`}
                             </>
                           ) : isMakali ? (
                             <>
@@ -567,7 +576,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                       <div className="text-right shrink-0">
                         <div
                           className={`text-xs font-mono font-bold tabular-nums ${
-                            sold > 0 ? 'text-brand-strong' : 'text-muted'
+                            sold > 0 ? 'text-success' : 'text-muted'
                           }`}
                         >
                           {isKeg
@@ -595,8 +604,8 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                           <div>
                             <label className="text-[10px] font-mono uppercase text-muted">
                               {isMuratinaProduct(p)
-                                ? volLabel ? `Full Containers (${volLabel})` : 'Full Containers'
-                                : 'Full Units'}
+                                ? volLabel ? `Units (${volLabel})` : 'Units'
+                                : 'Units'}
                             </label>
                             <input
                               type="number"
@@ -625,11 +634,11 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                                   return copy;
                                 });
                               }}
-                              className="w-full min-h-[44px] rounded-xl bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
+                              className="w-full min-h-[44px] rounded-[var(--radius-control)] bg-ink-soft border border-line px-3 text-sm font-mono font-bold text-content focus:outline-none focus:border-brand"
                             />
                           </div>
                           <div>
-                            <label className="text-[10px] font-mono uppercase text-muted">Extra Value (sh)</label>
+                            <label className="text-[10px] font-mono uppercase text-muted">Extra (sh)</label>
                             <input
                               type="number"
                               step="1"
@@ -669,7 +678,7 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                       <div className="sm:pl-5.5 pt-1 space-y-2">
                         <div className="flex items-center justify-between text-[11px] font-mono">
                           <span className="text-muted">Weight (kg)</span>
-                          <span className={kegCalc.status === 'EMPTY' ? 'text-rose-300 font-bold' : kegCalc.status === 'LOW' ? 'text-amber-300 font-bold' : 'text-brand-strong'}>
+                          <span className={kegCalc.status === 'EMPTY' ? 'text-danger font-bold' : kegCalc.status === 'LOW' ? 'text-warn font-bold' : 'text-success'}>
                             Net: {kegCalc.currentNetKg}kg · {kegCfg.emptyWeightKg}–{kegCfg.fullWeightKg}kg
                           </span>
                         </div>
@@ -690,13 +699,13 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                               if (raw === undefined || raw === '') return;
                               const gross = parseFloat(raw);
                               if (Number.isFinite(gross)) {
-                                const clamped = clampKegGrossKg(gross, p);
+                                const clamped = clampKegGrossKg(gross, p, ssi);
                                 setKegClosing(p, clamped);
                                 setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: String(clamped) }));
                               }
                             }}
-                            className={`flex-1 min-h-[44px] rounded-xl bg-ink-soft border px-3 text-sm font-mono font-bold text-content tabular-nums focus:outline-none focus:border-brand ${
-                              kegCalc.status === 'EMPTY' ? 'border-rose-500/60' : kegCalc.status === 'LOW' ? 'border-amber-500/60' : 'border-line'
+                            className={`flex-1 min-h-[44px] rounded-[var(--radius-control)] bg-ink-soft border px-3 text-sm font-mono font-bold text-content tabular-nums focus:outline-none focus:border-brand ${
+                              kegCalc.status === 'EMPTY' ? 'border-danger-line' : kegCalc.status === 'LOW' ? 'border-warn-line' : 'border-line'
                             }`}
                           />
                           <button
@@ -705,41 +714,36 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                               setKegClosing(p, kegCfg.emptyWeightKg);
                               setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: String(kegCfg.emptyWeightKg) }));
                             }}
-                            className="min-h-[44px] px-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs font-bold cursor-pointer shrink-0"
+                            className="min-h-[44px] px-3 rounded-[var(--radius-control)] bg-danger-tint border border-danger-line text-danger text-xs font-bold cursor-pointer shrink-0"
                           >
                             Empty
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              store.addKegPendingTank({
-                                productId: p.id,
-                                count: 1,
-                                shiftId: shift.id,
-                                actorName: shift.workerName,
-                              });
-                              onToast?.(`${p.name}: +1 Tank`);
-                            }}
-                            className="min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-line text-content text-xs font-bold cursor-pointer shrink-0"
+                            onClick={() => setAddKegProductId(p.id)}
+                            className="min-h-[44px] px-3 rounded-[var(--radius-control)] bg-surface-2 hover:bg-surface-3 border border-line hover:border-brand-line text-content text-xs font-bold cursor-pointer shrink-0"
                           >
-                            + Tank
+                            Add Keg
                           </button>
                         </div>
                         {kegCalc.status === 'EMPTY' && kegCalc.pendingTanks > 0 && (
                           <button
                             type="button"
                             onClick={() => {
-                              store.switchKegTank({
+                              const res = store.switchKegTank({
                                 productId: p.id,
                                 shiftId: shift.id,
                                 actorName: shift.workerName,
                               });
-                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: String(kegCfg.fullWeightKg) }));
-                              onToast?.(`${p.name}: ${kegCfg.fullWeightKg}kg Active`);
+                              setLocalInputs((prev) => ({ ...prev, [`${p.id}_keg`]: String(res.activeTankGrossKg) }));
+                              onToast?.(`${p.name}: ${formatKegWeight(res.activeTankGrossKg)}kg Active`);
                             }}
-                            className="w-full min-h-[44px] rounded-xl bg-brand hover:bg-brand-strong text-ink text-xs font-bold cursor-pointer"
+                            className="w-full min-h-[44px] rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink text-xs font-bold cursor-pointer"
                           >
-                            Switch Tank ({kegCfg.fullWeightKg}kg)
+                            Switch
+                            {kegCalc.pendingTankList[0]
+                              ? ` (${formatKegWeight(kegCalc.pendingTankList[0].fullWeightKg)}kg)`
+                              : ` (${kegCfg.fullWeightKg}kg)`}
                           </button>
                         )}
                       </div>
@@ -786,17 +790,15 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                           </button>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setProductClosing(p, available)}
-                          className={`min-h-[44px] px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap tabular-nums shrink-0 ${
-                            isVerified && closing === available
-                              ? 'bg-brand-tint border-brand-line text-brand-strong'
-                              : 'bg-surface-2 hover:bg-surface-3 border-line text-content'
+                        <div
+                          className={`min-h-[44px] px-3 rounded-xl border flex items-center justify-end font-mono text-sm font-bold whitespace-nowrap tabular-nums shrink-0 ${
+                            revenue > 0
+                              ? 'bg-success-tint border-success-line text-success'
+                              : 'bg-ink-soft border-line-soft text-muted'
                           }`}
                         >
-                          Same ({available})
-                        </button>
+                          KES {revenue.toLocaleString()}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -808,14 +810,14 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
       ) : (
         /* FINAL STEP: DRAWER MONEY & HANDOVER SIGN-OFF */
         <div className="space-y-4">
-          <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 space-y-4">
-            <h3 className="text-base font-bold text-content">Cash & M-Pesa</h3>
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] p-4 sm:p-5 space-y-4">
+            <h3 className="text-base font-display font-bold text-content">Cash & M-Pesa</h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="bg-ink-soft border border-line rounded-xl p-3.5 space-y-1.5">
+              <div className="bg-ink-soft border border-line rounded-[var(--radius-panel)] p-3.5 space-y-1.5">
                 <label className="text-[11px] font-semibold uppercase tracking-wider text-warn flex items-center gap-1.5">
                   <Coins className="w-3.5 h-3.5" />
-                  <span>Closing Coins (KES)</span>
+                  <span>Coins</span>
                 </label>
                 <input
                   type="number"
@@ -824,14 +826,14 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   min="0"
                   value={closingCoinsStr}
                   onChange={(e) => setClosingCoinsStr(e.target.value)}
-                  className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
+                  className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-[var(--radius-control)] px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
                 />
               </div>
 
-              <div className="bg-ink-soft border border-line rounded-xl p-3.5 space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-content flex items-center gap-1.5">
-                  <Banknote className="w-3.5 h-3.5 text-brand-strong" />
-                  <span>Cash Notes (KES)</span>
+              <div className="bg-ink-soft border border-line rounded-[var(--radius-panel)] p-3.5 space-y-1.5">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-success flex items-center gap-1.5">
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>Cash</span>
                 </label>
                 <input
                   type="number"
@@ -840,14 +842,14 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   min="0"
                   value={closingCashStr}
                   onChange={(e) => setClosingCashStr(e.target.value)}
-                  className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
+                  className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-[var(--radius-control)] px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
                 />
               </div>
 
-              <div className="bg-ink-soft border border-line rounded-xl p-3.5 space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-brand-strong flex items-center gap-1.5">
+              <div className="bg-ink-soft border border-line rounded-[var(--radius-panel)] p-3.5 space-y-1.5">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-info flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5" />
-                  <span>M-Pesa Balance (KES)</span>
+                  <span>M-Pesa</span>
                 </label>
                 <input
                   type="number"
@@ -856,39 +858,39 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                   min="0"
                   value={closingMpesaStr}
                   onChange={(e) => setClosingMpesaStr(e.target.value)}
-                  className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-xl px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
+                  className="w-full min-h-[48px] bg-surface-2 border border-line-strong focus:border-brand rounded-[var(--radius-control)] px-3 text-lg font-mono font-bold text-content tabular-nums focus:outline-none"
                 />
               </div>
             </div>
 
             {reconciliation && (
               <div className="border-t border-line-soft pt-4 space-y-3">
-                <div className="grid grid-cols-3 gap-2 text-center bg-ink-soft border border-line rounded-xl p-3">
+                <div className="grid grid-cols-3 gap-2 text-center bg-ink-soft border border-line rounded-[var(--radius-panel)] p-3">
                   <div>
-                    <span className="text-[11px] text-muted block">Expected Sales</span>
+                    <span className="text-[11px] text-muted block">Expected</span>
                     <span className="text-sm font-mono font-bold text-content tabular-nums">
-                      KES {reconciliation.expectedSalesRevenue.toLocaleString()}
+                      {reconciliation.expectedSalesRevenue.toLocaleString()}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] text-muted block">Expenses Paid</span>
+                    <span className="text-[11px] text-muted block">Expenses</span>
                     <span className="text-sm font-mono font-bold text-warn tabular-nums">
-                      KES {reconciliation.totalExpenses.toLocaleString()}
+                      {reconciliation.totalExpenses.toLocaleString()}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] text-muted block">Money Collected</span>
-                    <span className="text-sm font-mono font-bold text-brand-strong tabular-nums">
-                      KES {reconciliation.totalIncomeReturned.toLocaleString()}
+                    <span className="text-[11px] text-muted block">Collected</span>
+                    <span className="text-sm font-mono font-bold text-success tabular-nums">
+                      {reconciliation.totalIncomeReturned.toLocaleString()}
                     </span>
                   </div>
                 </div>
 
                 {isDrawerEntered && (
                   <div
-                    className={`p-3.5 rounded-xl border flex items-center justify-between gap-2 ${
+                    className={`p-3.5 rounded-[var(--radius-panel)] border flex items-center justify-between gap-2 ${
                       reconciliation.financialVariance === 0
-                        ? 'bg-brand-tint border-brand-line text-brand-strong'
+                        ? 'bg-success-tint border-success-line text-success'
                         : reconciliation.financialVariance < 0
                         ? 'bg-danger-tint border-danger-line text-danger'
                         : 'bg-warn-tint border-warn-line text-warn'
@@ -902,10 +904,10 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
                       )}
                       <span>
                         {reconciliation.financialVariance === 0
-                          ? 'Drawer Balanced'
+                          ? 'Balanced'
                           : reconciliation.financialVariance < 0
-                          ? 'Cash / M-Pesa Shortage'
-                          : 'Surplus / Tip'}
+                          ? 'Short'
+                          : 'Over'}
                       </span>
                     </div>
                     <span className="font-mono text-sm font-bold tabular-nums">
@@ -944,19 +946,17 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
             className="min-h-[44px] px-3.5 rounded-xl bg-surface border border-line text-content text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 active:scale-95"
           >
             <ChevronLeft className="w-4 h-4" />
-            <span>{stepIndex > 0 ? 'Prev' : 'Hub'}</span>
+            <span>{!isDrawerMode && stepIndex > 0 ? 'Prev' : 'Hub'}</span>
           </button>
 
           {activeStep !== 'DRAWER' ? (
             <button
               type="button"
               onClick={handleMarkRemainingUnsoldAndNext}
-              className="flex-1 min-h-[44px] px-3 sm:px-4 rounded-xl bg-brand hover:bg-brand-strong text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-[0.99] cursor-pointer"
+              className="flex-1 min-h-[44px] px-3 sm:px-4 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors active:scale-[0.99] cursor-pointer"
             >
               <span className="truncate">
-                {activeStep === 'ALL' || stepIndex === steps.length - 2
-                  ? 'Mark Unsold & Drawer'
-                  : 'Unsold & Next'}
+                {activeStep === 'ALL' || stepIndex >= steps.length - 1 ? 'Save' : 'Next'}
               </span>
               <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
@@ -964,14 +964,48 @@ export const GuidedCountWizard: React.FC<GuidedCountWizardProps> = ({
             <button
               type="button"
               onClick={handleConfirmClose}
-              className="flex-1 min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-strong text-ink font-bold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
+              className="flex-1 min-h-[44px] px-4 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink font-bold text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99] cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Confirm & Close Shift</span>
+              <span>Submit</span>
             </button>
           )}
         </div>
       </div>
+
+      {addKegProductId && (() => {
+        const prod = products.find((x) => x.id === addKegProductId);
+        if (!prod) return null;
+        const ssi = ssiMap.get(prod.id);
+        const curKeg = ssi ? resolveCurrentKeg(ssi, prod) : null;
+        return (
+          <AddKegModal
+            product={prod}
+            currentGrossKg={curKeg?.activeTankGrossKg}
+            queuedTanks={curKeg?.pendingTankList || []}
+            onClose={() => setAddKegProductId(null)}
+            onAdd={(tank) => {
+              const res = store.addKegPendingTank({
+                productId: prod.id,
+                count: 1,
+                tank,
+                shiftId: shift.id,
+                actorName: shift.workerName,
+              });
+              setAddKegProductId(null);
+              onToast?.(`${prod.name}: +${formatKegWeight(res.addedTank.fullWeightKg)}kg keg added`);
+            }}
+            onRemoveQueued={(tankId) => {
+              store.removeKegPendingTank({
+                productId: prod.id,
+                tankId,
+                shiftId: shift.id,
+                actorName: shift.workerName,
+              });
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

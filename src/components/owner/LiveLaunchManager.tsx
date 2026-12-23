@@ -69,7 +69,7 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
-      <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-[#121824] to-[#0D121D] border border-slate-800 shadow-xl">
+      <div className="p-5 sm:p-6 rounded-3xl bg-surface border border-line shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
@@ -109,15 +109,15 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
       {/* Two Column Architectural Breakdown */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Safe & Kept Card */}
-        <div className="p-5 rounded-3xl bg-[#0E1420] border border-slate-800 space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-800/80">
+        <div className="p-5 rounded-3xl bg-ink-soft border border-line space-y-4">
+          <div className="flex items-center gap-2 pb-3 border-b border-line-soft">
             <ShieldCheck className="w-5 h-5 text-emerald-400" />
             <h3 className="text-sm font-bold text-white uppercase tracking-wider">
               100% Kept & Preserved
             </h3>
           </div>
 
-          <ul className="space-y-2.5 text-xs text-slate-300">
+          <ul className="space-y-2.5 text-xs text-content">
             <li className="flex items-center gap-2.5">
               <Layers className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="font-semibold text-white">Drinks ({products.length})</span>
@@ -138,15 +138,15 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
         </div>
 
         {/* Cleaned & Reset to Zero Card */}
-        <div className="p-5 rounded-3xl bg-[#0E1420] border border-slate-800 space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-800/80">
+        <div className="p-5 rounded-3xl bg-ink-soft border border-line space-y-4">
+          <div className="flex items-center gap-2 pb-3 border-b border-line-soft">
             <RotateCcw className="w-5 h-5 text-amber-400" />
             <h3 className="text-sm font-bold text-white uppercase tracking-wider">
               Reset to 0
             </h3>
           </div>
 
-          <ul className="space-y-2.5 text-xs text-slate-300">
+          <ul className="space-y-2.5 text-xs text-content">
             <li className="flex items-center gap-2.5">
               <div className="w-4 h-4 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 font-mono text-[10px] font-bold">
                 0
@@ -166,7 +166,7 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
       </div>
 
       {/* Confirmation & Execution Console */}
-      <div className="p-5 sm:p-6 rounded-3xl bg-[#121824] border border-amber-900/40 space-y-4">
+      <div className="p-5 sm:p-6 rounded-3xl bg-surface border border-amber-900/40 space-y-4">
         <div className="space-y-1">
           <h4 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400" />
@@ -180,7 +180,7 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
             aria-label="Type LAUNCH"
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
-            className="flex-1 bg-[#0A0E17] border border-slate-700 rounded-xl px-4 py-2.5 text-sm font-mono tracking-wider text-white uppercase focus:outline-none focus:border-emerald-500"
+            className="flex-1 bg-ink-soft border border-line-strong rounded-xl px-4 py-2.5 text-sm font-mono tracking-wider text-white uppercase focus:outline-none focus:border-brand"
           />
 
           <button
@@ -189,8 +189,8 @@ export const LiveLaunchManager: React.FC<LiveLaunchManagerProps> = ({
             onClick={handleLaunchReset}
             className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer ${
               confirmText.trim().toUpperCase() === 'LAUNCH'
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20'
-                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                ? 'bg-brand hover:bg-brand-strong text-brand-ink shadow-lg shadow-emerald-500/20'
+                : 'bg-surface-2 text-faint cursor-not-allowed'
             }`}
           >
             <Rocket className="w-4 h-4" />

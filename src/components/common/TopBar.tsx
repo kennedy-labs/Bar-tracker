@@ -58,9 +58,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   }
 
   const ownerNavItems: NavItem[] = [
-    { id: 'overview', label: 'Pulse', icon: Activity },
-    { id: 'handovers', label: 'Handovers', icon: History },
-    { id: 'stock', label: 'Stock & Costs', icon: Layers },
+    { id: 'overview', label: 'Home', icon: Activity },
+    { id: 'handovers', label: 'Shifts', icon: History },
+    { id: 'stock', label: 'Stock', icon: Layers },
     {
       id: 'discrepancies',
       label: 'Alerts',
@@ -130,7 +130,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       className="w-full flex items-center gap-2.5 px-3 py-3 text-danger hover:bg-danger-tint transition-colors text-left cursor-pointer font-semibold"
                     >
                       <LogOut className="w-4 h-4 shrink-0" />
-                      <span>Log Out</span>
+                      <span>Exit</span>
                     </button>
                   </div>
                 </>
@@ -149,13 +149,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                    className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-control)] transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
                       isActive
-                        ? 'bg-brand-tint text-content font-semibold border border-brand-line'
+                        ? 'bg-brand-tint text-brand-strong border border-brand-line'
                         : 'text-muted hover:text-content hover:bg-surface border border-transparent'
                     }`}
                   >
-                    <item.icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-brand-strong' : 'text-faint'}`} />
+                    <item.icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-brand' : 'text-faint'}`} />
                     <span>{item.label}</span>
                     {item.badge !== undefined && (
                       <span className="font-mono text-[11px] font-bold text-danger tabular-nums ml-0.5">
@@ -207,7 +207,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                           className="w-full flex items-center gap-2.5 px-3 py-3 text-content hover:bg-surface-2 transition-colors text-left cursor-pointer"
                         >
                           <UserPlus className="w-3.5 h-3.5 text-info shrink-0" />
-                          <span className="font-medium">Register Attendant</span>
+                          <span className="font-medium">Add Staff</span>
                         </button>
                       )}
 
@@ -220,7 +220,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         className={`w-full flex items-center gap-2.5 px-3 py-3 text-content hover:bg-surface-2 transition-colors text-left cursor-pointer ${isOwner ? 'border-t border-line-soft' : ''}`}
                       >
                         <UserIcon className="w-3.5 h-3.5 text-brand-strong shrink-0" />
-                        <span className="font-medium">My Profile</span>
+                        <span className="font-medium">Profile</span>
                       </button>
                     </div>
                   </>
@@ -297,7 +297,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     </span>
                   )}
                 </div>
-                <span className="truncate max-w-full">{item.id === 'stock' ? 'Stock' : item.label}</span>
+                <span className="truncate max-w-full">{item.label}</span>
               </button>
             );
           })}

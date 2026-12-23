@@ -414,7 +414,7 @@ async function startServer() {
 
       const shifts = shiftsSnap.docs
         .map((d) => d.data() as any)
-        .filter((s) => s && s.id)
+        .filter((s) => s && s.id && s.status !== 'DISCARDED')
         .sort((a, b) => new Date(b.openedAt || 0).getTime() - new Date(a.openedAt || 0).getTime());
 
       // Scope shiftStockItems strictly by shiftId (active + last 5 closed) so Busy Bee & larger bars
@@ -445,6 +445,11 @@ async function startServer() {
         if (t && t.id) trfMap.set(t.id, t);
       });
 
+      const allShiftDocs = shiftsSnap.docs.map((d) => d.data() as any).filter((s) => s && s.id);
+      const discardedShiftIds = new Set<string>(
+        allShiftDocs.filter((s) => s.status === 'DISCARDED').map((s) => s.id)
+      );
+
       return res.json({
         success: true,
         businessId: bizId,
@@ -456,9 +461,9 @@ async function startServer() {
         inventory: invSnap.docs.map((d) => d.data()),
         shifts,
         shiftStockItems: Array.from(ssiMap.values()),
-        stockAdditions: addSnap.docs.map((d) => d.data()),
-        expenses: expSnap.docs.map((d) => d.data()),
-        discrepancies: discSnap.docs.map((d) => d.data()),
+        stockAdditions: addSnap.docs.map((d) => d.data()).filter((a: any) => !discardedShiftIds.has(a?.shiftId)),
+        expenses: expSnap.docs.map((d) => d.data()).filter((e: any) => !discardedShiftIds.has(e?.shiftId)),
+        discrepancies: discSnap.docs.map((d) => d.data()).filter((disc: any) => !discardedShiftIds.has(disc?.shiftId)),
         events: evtSnap.docs
           .map((d) => d.data() as any)
           .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())

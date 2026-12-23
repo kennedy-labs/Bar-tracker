@@ -118,7 +118,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
     setErrorMsg('');
 
     if (lockoutSeconds > 0) {
-      triggerError(`Please wait ${lockoutSeconds} seconds before trying again.`);
+      triggerError(`Wait ${lockoutSeconds}s`);
       return;
     }
 
@@ -127,7 +127,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
     const cleanPassword = password.trim();
 
     if (!cleanBiz || !cleanUsername || !cleanPassword) {
-      triggerError('Please fill in Bar Name, Username, and Password.');
+      triggerError('Fill all fields');
       return;
     }
 
@@ -143,9 +143,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         const lockout = authService.getLockoutStatus(cleanUsername);
         if (lockout.isLocked) {
           setLockoutSeconds(lockout.secondsRemaining);
-          triggerError(`Locked for ${lockout.secondsRemaining} seconds due to repeated failed attempts.`);
+          triggerError(`Locked ${lockout.secondsRemaining}s`);
         } else {
-          triggerError(`Wrong username or password. ${lockout.attemptsLeft} tries left.`);
+          triggerError(`Wrong login · ${lockout.attemptsLeft} left`);
         }
       }
     } catch (err: unknown) {
@@ -165,22 +165,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
     const cleanPassword = regPassword.trim();
 
     if (!cleanBiz) {
-      triggerError('Please enter your Bar Name.');
+      triggerError('Enter Bar Name');
       return;
     }
 
     if (!cleanUsername) {
-      triggerError('Please choose a Username.');
+      triggerError('Enter Username');
       return;
     }
 
     if (cleanPassword.length < 4) {
-      triggerError('Password must be at least 4 characters.');
+      triggerError('Min 4 characters');
       return;
     }
 
     if (cleanPassword !== regConfirmPassword.trim()) {
-      triggerError('Passwords do not match. Please retype password.');
+      triggerError('Passwords do not match');
       return;
     }
 
@@ -207,8 +207,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
     return (
       <React.Suspense
         fallback={
-          <div className="min-h-[100dvh] bg-[#0B0F17] flex items-center justify-center">
-            <div className="w-7 h-7 rounded-full border-2 border-emerald-500/30 border-t-emerald-400 animate-spin" />
+          <div className="min-h-[100dvh] bg-ink flex items-center justify-center">
+            <div className="w-7 h-7 rounded-full border-2 border-brand/30 border-t-brand animate-spin" />
           </div>
         }
       >
@@ -229,30 +229,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-[#0B0F17] flex flex-col items-center justify-center p-4 selection:bg-emerald-500/30">
-      {/* Background glow */}
-      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-emerald-950/20 via-transparent to-transparent"></div>
-
-      <div className="w-full max-w-md relative z-10 my-4">
-        {/* Simple friendly Header */}
-        <div className="text-center mb-5">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 shadow-lg mb-2 shadow-emerald-950/40">
-            <Wine className="w-6 h-6 text-emerald-400" />
+    <div className="min-h-[100dvh] bg-ink flex flex-col items-center justify-center p-4 selection:bg-brand/25">
+      <div className="w-full max-w-sm my-4">
+        {/* Clean Brand Mark */}
+        <div className="text-center mb-6">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-[var(--radius-panel)] bg-brand-tint border border-brand-line mb-3">
+            <Wine className="w-6 h-6 text-brand" />
           </div>
-          <h1 className="text-2xl font-black text-white tracking-tight">
+          <h1 className="text-2xl font-display font-bold text-content tracking-tight">
             Bar Track
           </h1>
         </div>
 
-        {/* Top switch: Sign In vs Register */}
-        <div className="flex bg-[#0E1420] p-1 rounded-2xl border border-slate-800 mb-4 shadow-inner">
+        {/* Mode Switch */}
+        <div className="grid grid-cols-2 bg-ink-soft p-1 rounded-[var(--radius-panel)] border border-line mb-4">
           <button
             type="button"
             onClick={() => switchMode('SIGN_IN')}
-            className={`flex-1 min-h-[44px] py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            className={`min-h-[44px] py-2 rounded-[var(--radius-control)] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
               viewMode === 'SIGN_IN'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-brand text-brand-ink'
+                : 'text-muted hover:text-content'
             }`}
           >
             Sign In
@@ -260,94 +257,94 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           <button
             type="button"
             onClick={() => switchMode('REGISTER')}
-            className={`flex-1 min-h-[44px] py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            className={`min-h-[44px] py-2 rounded-[var(--radius-control)] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
               viewMode === 'REGISTER'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-brand text-brand-ink'
+                : 'text-muted hover:text-content'
             }`}
           >
-            Register New Bar
+            New Bar
           </button>
         </div>
 
         {/* Error / Lockout Banner */}
         {errorMsg && (
           <div
-            className={`p-3 rounded-2xl mb-4 flex items-start gap-2.5 text-xs shadow-lg transition-all ${
-              shake ? 'animate-bounce' : ''
+            className={`p-3 rounded-[var(--radius-panel)] mb-4 flex items-center gap-2.5 text-xs border transition-colors ${
+              shake ? 'animate-pulse' : ''
             } ${
               lockoutSeconds > 0
-                ? 'bg-amber-950/90 border border-amber-500/70 text-amber-200'
-                : 'bg-red-950/90 border border-red-500/70 text-red-200'
+                ? 'bg-warn-tint border-warn-line text-warn'
+                : 'bg-danger-tint border-danger-line text-danger'
             }`}
           >
             {lockoutSeconds > 0 ? (
-              <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <Clock className="w-4 h-4 shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 shrink-0" />
             )}
-            <div className="flex-1 font-medium">{errorMsg}</div>
+            <div className="flex-1 font-semibold">{errorMsg}</div>
           </div>
         )}
 
-        {/* ======================= VIEW MODE: SIGN IN (3 SIMPLE INPUTS) ======================= */}
+        {/* SIGN IN */}
         {viewMode === 'SIGN_IN' && (
-          <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-5 sm:p-6 shadow-2xl">
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] p-5 sm:p-6">
             <form onSubmit={handleSignInSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
                   Bar Name
                 </label>
                 <div className="relative">
-                  <Store className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <Store className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-faint" />
                   <input
                     type="text"
                     required
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
                     disabled={isAuthenticating || lockoutSeconds > 0}
-                    className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white focus:outline-none focus:border-emerald-500 text-base sm:text-sm"
+                    className="w-full min-h-[46px] pl-10 pr-4 py-2.5 rounded-[var(--radius-control)] bg-ink-soft border border-line text-content focus:outline-none focus:border-brand text-base sm:text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
                   Username
                 </label>
                 <div className="relative">
-                  <UserIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <UserIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-faint" />
                   <input
                     type="text"
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     disabled={isAuthenticating || lockoutSeconds > 0}
-                    className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white focus:outline-none focus:border-emerald-500 text-base sm:text-sm"
+                    className="w-full min-h-[46px] pl-10 pr-4 py-2.5 rounded-[var(--radius-control)] bg-ink-soft border border-line text-content focus:outline-none focus:border-brand text-base sm:text-sm"
                     autoFocus
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
                   Password
                 </label>
                 <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-faint" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={isAuthenticating || lockoutSeconds > 0}
-                    className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white focus:outline-none focus:border-emerald-500 text-base sm:text-sm font-mono"
+                    className="w-full min-h-[46px] pl-10 pr-12 py-2.5 rounded-[var(--radius-control)] bg-ink-soft border border-line text-content focus:outline-none focus:border-brand text-base sm:text-sm font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer p-2 min-w-[36px] min-h-[36px] flex items-center justify-center"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-content cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg"
+                    aria-label={showPassword ? 'Hide' : 'Show'}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -357,7 +354,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
               <button
                 type="submit"
                 disabled={isAuthenticating || lockoutSeconds > 0}
-                className="w-full min-h-[48px] py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-slate-950 font-black text-sm shadow-xl shadow-emerald-950/60 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-2"
+                className="w-full min-h-[48px] py-3 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-1"
               >
                 {isAuthenticating ? (
                   <span>Signing In...</span>
@@ -372,50 +369,45 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           </div>
         )}
 
-        {/* ======================= VIEW MODE: REGISTER NEW BAR ======================= */}
+        {/* NEW BAR */}
         {viewMode === 'REGISTER' && (
-          <div className="bg-[#121824] border border-[#1E293B] rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
-            <div className="border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-wider mb-0.5">
-                <Store className="w-4 h-4" />
-                <span>New Bar Setup</span>
-              </div>
-              <h2 className="text-lg font-black text-white tracking-tight">
-                Register Your Bar
-              </h2>
-            </div>
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] p-5 sm:p-6 space-y-4">
+            <h2 className="text-base font-display font-bold text-content pb-3 border-b border-line-soft flex items-center gap-2">
+              <Store className="w-4 h-4 text-brand" />
+              <span>New Bar</span>
+            </h2>
 
             <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Bar Name <span className="text-red-400">*</span>
+                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                  Bar Name
                 </label>
                 <input
                   type="text"
                   required
                   value={regBusinessName}
                   onChange={(e) => setRegBusinessName(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[46px] px-3.5 py-2.5 rounded-[var(--radius-control)] bg-ink-soft border border-line text-content text-base sm:text-sm focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Owner Username <span className="text-red-400">*</span>
+                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                  Username
                 </label>
                 <input
                   type="text"
                   required
                   value={regUsername}
                   onChange={(e) => setRegUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[46px] px-3.5 py-2.5 rounded-[var(--radius-control)] bg-ink-soft border border-line text-content text-base sm:text-sm font-mono focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">
-                    Password <span className="text-red-400">*</span>
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                    Password
                   </label>
                   <input
                     type="password"
@@ -423,12 +415,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     minLength={4}
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-[var(--radius-control)] bg-ink-soft border border-line text-content text-base sm:text-sm font-mono focus:outline-none focus:border-brand"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">
-                    Confirm Password <span className="text-red-400">*</span>
+                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
+                    Repeat
                   </label>
                   <input
                     type="password"
@@ -436,7 +428,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                     minLength={4}
                     value={regConfirmPassword}
                     onChange={(e) => setRegConfirmPassword(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0A0D14] border border-slate-700 text-white text-base sm:text-sm font-mono focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-[var(--radius-control)] bg-ink-soft border border-line text-content text-base sm:text-sm font-mono focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -444,13 +436,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
               <button
                 type="submit"
                 disabled={isSubmittingReg}
-                className="w-full min-h-[48px] py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-slate-950 font-black text-sm shadow-xl shadow-emerald-950/60 transition-all flex items-center justify-center gap-2 cursor-pointer mt-2"
+                className="w-full min-h-[48px] py-3 rounded-[var(--radius-control)] bg-brand hover:bg-brand-strong text-brand-ink font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer mt-1"
               >
                 {isSubmittingReg ? (
-                  <span>Setting Up Your Bar...</span>
+                  <span>Creating...</span>
                 ) : (
                   <>
-                    <span>Create Bar & Open</span>
+                    <span>Create</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -459,10 +451,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           </div>
         )}
 
-        {/* Dedicated PWA Install Card for Mobile Staff (Disappears once installed) */}
         <PWAInstallCard className="mt-3 sm:mt-4" />
 
-        {/* Subtle Developer Setup Entry */}
         <div className="mt-4 text-center">
           <button
             type="button"
@@ -476,10 +466,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                 }
               }
             }}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-medium text-slate-500 hover:text-emerald-400 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-medium text-faint hover:text-brand-strong transition-colors cursor-pointer"
           >
             <Wrench className="w-3.5 h-3.5" />
-            <span>Developer Setup</span>
+            <span>Setup</span>
           </button>
         </div>
       </div>
